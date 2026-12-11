@@ -411,6 +411,31 @@ fn tooltip_for_state(state: TrayIconState, lang: &str) -> &'static str {
     }
 }
 
+/// Synchronizes macOS Dock visibility: shows Dock icon only when at least one window is visible and not minimized.
+#[cfg(target_os = "macos")]
+fn sync_dock_visibility(app: &tauri::AppHandle) {
+    let has_visible_window = app.webview_windows().values().any(|w| {
+        w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false)
+    });
+    let policy = if has_visible_window {
+        tauri::ActivationPolicy::Regular
+    } else {
+        tauri::ActivationPolicy::Accessory
+    };
+    let _ = app.set_activation_policy(policy);
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn show_and_focus_window(app: &tauri::AppHandle, win: &tauri::WebviewWindow) {
+    let _ = win.unminimize();
+    let _ = win.show();
+    let _ = win.set_focus();
+    #[cfg(target_os = "macos")]
+    sync_dock_visibility(app);
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+}
+
 /// Updates the tray icon and tooltip to match stay-active & smart-pause state.
 #[cfg(any(windows, target_os = "macos"))]
 pub(crate) fn update_tray_icon(app: &tauri::AppHandle) {
@@ -452,6 +477,9 @@ pub fn run() {
             commands::stop_stay_active,
         ])
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+
             #[cfg(any(windows, target_os = "macos"))]
             {
                 app.manage(RemainingMenuItem(std::sync::Mutex::new(None)));
@@ -474,13 +502,15 @@ pub fn run() {
                             "timer_custom" => {
                                 if let Some(win) = app.get_webview_window("timer-picker") {
                                     let _ = win.emit("timer_picker_opened", ());
-                                    let _ = win.show();
-                                    let _ = win.set_focus();
-                                } else {
-                                    let _ = WebviewWindowBuilder::new(app, "timer-picker", WebviewUrl::App("index.html".into()))
-                                        .title("Set auto-stop time")
-                                        .inner_size(320.0, 160.0)
-                                        .build();
+                                    show_and_focus_window(app, &win);
+                                } else if WebviewWindowBuilder::new(app, "timer-picker", WebviewUrl::App("index.html".into()))
+                                    .title("Set auto-stop time")
+                                    .inner_size(320.0, 160.0)
+                                    .build()
+                                    .is_ok()
+                                {
+                                    #[cfg(target_os = "macos")]
+                                    sync_dock_visibility(app);
                                 }
                             }
                             "timer_600" | "timer_1800" | "timer_3600" | "timer_7200" | "timer_10800" => {
@@ -515,13 +545,15 @@ pub fn run() {
                             }
                             "settings" => {
                                 if let Some(win) = app.get_webview_window("settings") {
-                                    let _ = win.show();
-                                    let _ = win.set_focus();
-                                } else {
-                                    let _ = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("index.html".into()))
-                                        .title("StayActive Settings")
-                                        .inner_size(520.0, 650.0)
-                                        .build();
+                                    show_and_focus_window(app, &win);
+                                } else if WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("index.html".into()))
+                                    .title("StayActive Settings")
+                                    .inner_size(520.0, 650.0)
+                                    .build()
+                                    .is_ok()
+                                {
+                                    #[cfg(target_os = "macos")]
+                                    sync_dock_visibility(app);
                                 }
                             }
                             "quit" => {
@@ -599,12 +631,39 @@ pub fn run() {
 
             Ok(())
         })
-        .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { .. } = event {
-                if window.label() == "main" {
-                    window.hide().unwrap();
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::CloseRequested { api, .. } => {
+                if matches!(window.label(), "main" | "settings") {
+                    api.prevent_close();
+                    let _ = window.hide();
+                    #[cfg(target_os = "macos")]
+                    sync_dock_visibility(window.app_handle());
                 }
             }
+            tauri::WindowEvent::Destroyed => {
+                #[cfg(target_os = "macos")]
+                sync_dock_visibility(window.app_handle());
+            }
+            tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Focused(false)
+                if {
+                    #[cfg(target_os = "macos")]
+                    {
+                        window.is_minimized().unwrap_or(false)
+                    }
+                    #[cfg(not(target_os = "macos"))]
+                    {
+                        false
+                    }
+                } =>
+            {
+                #[cfg(target_os = "macos")]
+                {
+                    let _ = window.unminimize();
+                    let _ = window.hide();
+                    sync_dock_visibility(window.app_handle());
+                }
+            }
+            _ => {}
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
