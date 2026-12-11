@@ -97,7 +97,10 @@ pub async fn start_stay_active(app: AppHandle, handle: State<'_, LoopHandle>) ->
                     serde_json::json!({ "paused": paused }),
                 );
                 #[cfg(any(windows, target_os = "macos"))]
-                crate::refresh_tray_menu(&app_cb);
+                {
+                    crate::update_tray_icon(&app_cb);
+                    crate::refresh_tray_menu(&app_cb);
+                }
             });
         }));
         if let Err(e) = result {

@@ -118,6 +118,36 @@ const KeyboardIcon = ({ className }: { className?: string }) => (
   </svg>
 );
 
+const StayActiveBrandMark = () => (
+  <svg width="22" height="22" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+    <defs>
+      <linearGradient id="sa-brand-bg" x1="2" y1="2" x2="26" y2="26" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#F8FAFC" />
+        <stop offset="100%" stopColor="#E6EEFA" />
+      </linearGradient>
+    </defs>
+    <rect x="2" y="2" width="24" height="24" rx="6.5" fill="url(#sa-brand-bg)" stroke="rgba(15,23,42,0.16)" strokeWidth="1.35" />
+    <path
+      d="M7.6 12.8H17.6V18C17.6 19.77 16.17 21.2 14.4 21.2H10.8C9.03 21.2 7.6 19.77 7.6 18V12.8Z"
+      stroke="rgba(15,23,42,0.88)"
+      strokeWidth="1.35"
+      strokeLinejoin="round"
+    />
+    <path
+      d="M17.6 14.3H19C20.16 14.3 21.1 15.24 21.1 16.4C21.1 17.56 20.16 18.5 19 18.5H17.6"
+      stroke="rgba(15,23,42,0.88)"
+      strokeWidth="1.35"
+      strokeLinecap="round"
+    />
+    <path
+      d="M9.6 7.2V10.2M12.6 6.2V10.2M15.6 7.2V10.2"
+      stroke="#3B6CF6"
+      strokeWidth="1.45"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
 const InfoIcon = ({ className }: { className?: string }) => (
   <svg className={className} width="14" height="14" viewBox="0 0 14 14" fill="none">
     <circle cx="7" cy="7" r="6" stroke="currentColor" strokeWidth="1.2" fill="none" />
@@ -142,8 +172,8 @@ const DEFAULTS: Settings = {
   toggle_shortcut: "CommandOrControl+Shift+S",
 };
 
-function formatShortcutForDisplay(shortcut: string): string {
-  if (!shortcut) return "";
+function formatShortcutParts(shortcut: string): string[] {
+  if (!shortcut) return [];
   return shortcut
     .split("+")
     .map((part) => {
@@ -154,7 +184,7 @@ function formatShortcutForDisplay(shortcut: string): string {
       if (p === "Shift") return "⇧";
       return p;
     })
-    .join(" ");
+    .filter(Boolean);
 }
 
 const CODE_KEY_MAP: Record<string, string> = {
@@ -289,400 +319,465 @@ export function SettingsPage() {
 
   const renderGeneralTab = () => (
     <>
-      <div className="preferences-section">
-        <div className="section-header">
+      {/* Operation Interval */}
+      <div className="settings-group">
+        <div className="settings-group-header">
           <ClockIcon className="section-icon" />
-          <label className="section-title">{t("settings.operationInterval")}</label>
+          <span>{t("settings.operationInterval")}</span>
         </div>
-        <div className="section-row">
-          <label className="checkbox-label">
-            <input
-              type="checkbox"
-              className="mac-checkbox"
-              checked={settings.random_interval ?? DEFAULTS.random_interval}
-              onChange={(e) =>
-                setSettings((s) => {
-                  const nextRandom = e.target.checked;
-                  return {
-                    ...s,
-                    random_interval: nextRandom,
-                    interval_max_sec: nextRandom
-                      ? (s.interval_max_sec ?? DEFAULTS.interval_max_sec)
-                      : (s.interval_min_sec ?? DEFAULTS.interval_min_sec),
-                  };
-                })
-              }
-            />
-            <span>{t("settings.randomInterval")}</span>
-          </label>
-        </div>
-        <div className="section-row">
-          <label className="field-label">
-            <span>{t("settings.minimumInterval")}</span>
-            <input
-              type="number"
-              className="number-input"
-              min={1}
-              max={600}
-              value={settings.interval_min_sec}
-              onChange={(e) =>
-                setSettings((s) => {
-                  const nextMin = Number(e.target.value) || 1;
-                  const random = s.random_interval ?? DEFAULTS.random_interval;
-                  return {
-                    ...s,
-                    interval_min_sec: nextMin,
-                    interval_max_sec: random
-                      ? Math.max(Number(s.interval_max_sec ?? DEFAULTS.interval_max_sec) || 1, nextMin)
-                      : nextMin,
-                  };
-                })
-              }
-            />
-            <span className="field-unit">{t("settings.seconds")}</span>
-          </label>
-        </div>
-        {(settings.random_interval ?? DEFAULTS.random_interval) && (
-          <div className="section-row">
-            <label className="field-label">
-              <span>{t("settings.maximumInterval")}</span>
+        <div className="settings-card">
+          <div className="settings-row">
+            <div className="settings-row-text">
+              <span className="settings-row-title">{t("settings.randomInterval")}</span>
+            </div>
+            <div className="settings-row-control">
+              <input
+                type="checkbox"
+                className="mac-switch"
+                aria-label={t("settings.randomInterval")}
+                checked={settings.random_interval ?? DEFAULTS.random_interval}
+                onChange={(e) =>
+                  setSettings((s) => {
+                    const nextRandom = e.target.checked;
+                    return {
+                      ...s,
+                      random_interval: nextRandom,
+                      interval_max_sec: nextRandom
+                        ? (s.interval_max_sec ?? DEFAULTS.interval_max_sec)
+                        : (s.interval_min_sec ?? DEFAULTS.interval_min_sec),
+                    };
+                  })
+                }
+              />
+            </div>
+          </div>
+
+          <div className="settings-hairline" />
+
+          <div className="settings-row">
+            <div className="settings-row-text">
+              <span className="settings-row-title">{t("settings.minimumInterval")}</span>
+            </div>
+            <div className="settings-row-control">
               <input
                 type="number"
                 className="number-input"
+                aria-label={t("settings.minimumInterval")}
                 min={1}
                 max={600}
-                value={settings.interval_max_sec}
+                value={settings.interval_min_sec}
                 onChange={(e) =>
                   setSettings((s) => {
-                    const nextMax = Number(e.target.value) || 1;
-                    const min = Number(s.interval_min_sec) || 1;
-                    return { ...s, interval_max_sec: Math.max(nextMax, min) };
+                    const nextMin = Number(e.target.value) || 1;
+                    const random = s.random_interval ?? DEFAULTS.random_interval;
+                    return {
+                      ...s,
+                      interval_min_sec: nextMin,
+                      interval_max_sec: random
+                        ? Math.max(Number(s.interval_max_sec ?? DEFAULTS.interval_max_sec) || 1, nextMin)
+                        : nextMin,
+                    };
                   })
                 }
               />
               <span className="field-unit">{t("settings.seconds")}</span>
-            </label>
-          </div>
-        )}
-        <div className="section-hint">
-          <InfoIcon className="hint-icon" />
-          <span>{t("settings.operationIntervalHint")}</span>
-        </div>
-      </div>
-
-      <div className="preferences-separator"></div>
-
-      {/* Click */}
-      <div className="preferences-section">
-        <div className="section-header">
-          <MouseIcon className="section-icon" />
-          <label className="section-title">{t("settings.inputSimulation")}</label>
-        </div>
-
-        <div className="section-row">
-          <label className="checkbox-label">
-            <input
-              type="checkbox"
-              className="mac-checkbox"
-              checked={settings.simulate_click ?? DEFAULTS.simulate_click}
-              onChange={(e) => setSettings((s) => ({ ...s, simulate_click: e.target.checked }))}
-            />
-            <span>{t("settings.simulateClick")}</span>
-          </label>
-        </div>
-
-        {(settings.simulate_click ?? DEFAULTS.simulate_click) && (
-          <div className="section-row">
-            <label className="field-label">
-              <span>{t("settings.clickButton")}</span>
-              <div className="segmented-control">
-                <button
-                  type="button"
-                  className={`segmented-option ${(settings.click_button ?? DEFAULTS.click_button) === "left" ? "active" : ""}`}
-                  onClick={() => setSettings((s) => ({ ...s, click_button: "left" }))}
-                >
-                  {t("settings.leftClick")}
-                </button>
-                <button
-                  type="button"
-                  className={`segmented-option ${(settings.click_button ?? DEFAULTS.click_button) === "right" ? "active" : ""}`}
-                  onClick={() => setSettings((s) => ({ ...s, click_button: "right" }))}
-                >
-                  {t("settings.rightClick")}
-                </button>
-              </div>
-            </label>
-          </div>
-        )}
-
-        <div className="section-hint">
-          <InfoIcon className="hint-icon" />
-          <span>{t("settings.simulationHint")}</span>
-        </div>
-      </div>
-
-      <div className="preferences-separator"></div>
-
-      {/* Movement */}
-      <div className="preferences-section">
-        <div className="section-header">
-          <MouseIcon className="section-icon" />
-          <label className="section-title">{t("settings.movementRange")}</label>
-        </div>
-        <div className="section-row">
-          <label className="checkbox-label">
-            <input
-              type="checkbox"
-              className="mac-checkbox"
-              checked={settings.simulate_move ?? DEFAULTS.simulate_move}
-              onChange={(e) => setSettings((s) => ({ ...s, simulate_move: e.target.checked }))}
-            />
-            <span>{t("settings.simulateMove")}</span>
-          </label>
-        </div>
-        {/* Movement region UI is temporarily hidden (WIP). Flip MOVEMENT_REGION_UI_ENABLED to restore. */}
-        {MOVEMENT_REGION_UI_ENABLED && (
-          <>
-            <div className="section-row">
-              <label className="checkbox-label">
-                <input
-                  type="checkbox"
-                  className="mac-checkbox"
-                  checked={settings.movement_region?.enabled ?? DEFAULTS.movement_region?.enabled}
-                  onChange={(e) =>
-                    setSettings((s) => ({
-                      ...s,
-                      movement_region: {
-                        ...(s.movement_region ?? DEFAULTS.movement_region!),
-                        enabled: e.target.checked,
-                      },
-                    }))
-                  }
-                  disabled={!(settings.simulate_move ?? DEFAULTS.simulate_move)}
-                />
-                <span>{t("settings.useMovementRegion")}</span>
-              </label>
             </div>
+          </div>
 
-            {(() => {
-              const region = settings.movement_region ?? DEFAULTS.movement_region!;
-              const enabled = region.enabled;
-              const configured =
-                region.x_min != null &&
-                region.y_min != null &&
-                region.x_max != null &&
-                region.y_max != null;
-              if (!enabled) return null;
-              return (
-                <div className="section-row">
-                  <label className="field-label">
-                    <span>{t("settings.movementRegion")}</span>
-                    <div className="segmented-control">
-                      <button
-                        type="button"
-                        className="mac-button secondary"
-                        onClick={() => invoke("start_region_selection")}
-                      >
-                        {configured ? t("settings.reselectRegion") : t("settings.selectRegion")}
-                      </button>
-                      {configured && (
+          {(settings.random_interval ?? DEFAULTS.random_interval) && (
+            <>
+              <div className="settings-hairline" />
+              <div className="settings-row">
+                <div className="settings-row-text">
+                  <span className="settings-row-title">{t("settings.maximumInterval")}</span>
+                </div>
+                <div className="settings-row-control">
+                  <input
+                    type="number"
+                    className="number-input"
+                    aria-label={t("settings.maximumInterval")}
+                    min={1}
+                    max={600}
+                    value={settings.interval_max_sec}
+                    onChange={(e) =>
+                      setSettings((s) => {
+                        const nextMax = Number(e.target.value) || 1;
+                        const min = Number(s.interval_min_sec) || 1;
+                        return { ...s, interval_max_sec: Math.max(nextMax, min) };
+                      })
+                    }
+                  />
+                  <span className="field-unit">{t("settings.seconds")}</span>
+                </div>
+              </div>
+            </>
+          )}
+
+          <div className="settings-card-hint">
+            <InfoIcon className="hint-icon" />
+            <span>{t("settings.operationIntervalHint")}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Input Simulation */}
+      <div className="settings-group">
+        <div className="settings-group-header">
+          <MouseIcon className="section-icon" />
+          <span>{t("settings.inputSimulation")}</span>
+        </div>
+        <div className="settings-card">
+          <div className="settings-row">
+            <div className="settings-row-text">
+              <span className="settings-row-title">{t("settings.simulateClick")}</span>
+            </div>
+            <div className="settings-row-control">
+              <input
+                type="checkbox"
+                className="mac-switch"
+                aria-label={t("settings.simulateClick")}
+                checked={settings.simulate_click ?? DEFAULTS.simulate_click}
+                onChange={(e) => setSettings((s) => ({ ...s, simulate_click: e.target.checked }))}
+              />
+            </div>
+          </div>
+
+          {(settings.simulate_click ?? DEFAULTS.simulate_click) && (
+            <>
+              <div className="settings-hairline" />
+              <div className="settings-row">
+                <div className="settings-row-text">
+                  <span className="settings-row-title">{t("settings.clickButton")}</span>
+                </div>
+                <div className="settings-row-control">
+                  <div className="segmented-control">
+                    <button
+                      type="button"
+                      className={`segmented-option ${(settings.click_button ?? DEFAULTS.click_button) === "left" ? "active" : ""}`}
+                      onClick={() => setSettings((s) => ({ ...s, click_button: "left" }))}
+                    >
+                      {t("settings.leftClick")}
+                    </button>
+                    <button
+                      type="button"
+                      className={`segmented-option ${(settings.click_button ?? DEFAULTS.click_button) === "right" ? "active" : ""}`}
+                      onClick={() => setSettings((s) => ({ ...s, click_button: "right" }))}
+                    >
+                      {t("settings.rightClick")}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
+
+          <div className="settings-card-hint">
+            <InfoIcon className="hint-icon" />
+            <span>{t("settings.simulationHint")}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Movement Range */}
+      <div className="settings-group">
+        <div className="settings-group-header">
+          <MouseIcon className="section-icon" />
+          <span>{t("settings.movementRange")}</span>
+        </div>
+        <div className="settings-card">
+          <div className="settings-row">
+            <div className="settings-row-text">
+              <span className="settings-row-title">{t("settings.simulateMove")}</span>
+            </div>
+            <div className="settings-row-control">
+              <input
+                type="checkbox"
+                className="mac-switch"
+                aria-label={t("settings.simulateMove")}
+                checked={settings.simulate_move ?? DEFAULTS.simulate_move}
+                onChange={(e) => setSettings((s) => ({ ...s, simulate_move: e.target.checked }))}
+              />
+            </div>
+          </div>
+
+          {/* Movement region UI is temporarily hidden (WIP). Flip MOVEMENT_REGION_UI_ENABLED to restore. */}
+          {MOVEMENT_REGION_UI_ENABLED && (
+            <>
+              <div className="settings-hairline" />
+              <div className="settings-row">
+                <div className="settings-row-text">
+                  <span className="settings-row-title">{t("settings.useMovementRegion")}</span>
+                </div>
+                <div className="settings-row-control">
+                  <input
+                    type="checkbox"
+                    className="mac-switch"
+                    aria-label={t("settings.useMovementRegion")}
+                    checked={settings.movement_region?.enabled ?? DEFAULTS.movement_region?.enabled}
+                    onChange={(e) =>
+                      setSettings((s) => ({
+                        ...s,
+                        movement_region: {
+                          ...(s.movement_region ?? DEFAULTS.movement_region!),
+                          enabled: e.target.checked,
+                        },
+                      }))
+                    }
+                    disabled={!(settings.simulate_move ?? DEFAULTS.simulate_move)}
+                  />
+                </div>
+              </div>
+
+              {(() => {
+                const region = settings.movement_region ?? DEFAULTS.movement_region!;
+                const enabled = region.enabled;
+                const configured =
+                  region.x_min != null &&
+                  region.y_min != null &&
+                  region.x_max != null &&
+                  region.y_max != null;
+                if (!enabled) return null;
+                return (
+                  <>
+                    <div className="settings-hairline" />
+                    <div className="settings-row">
+                      <div className="settings-row-text">
+                        <span className="settings-row-title">{t("settings.movementRegion")}</span>
+                        {configured && (
+                          <span className="settings-row-desc">
+                            {t("settings.regionSummary", {
+                              x: String(region.x_min),
+                              y: String(region.y_min),
+                              width: String(Number(region.x_max) - Number(region.x_min)),
+                              height: String(Number(region.y_max) - Number(region.y_min)),
+                            })}
+                          </span>
+                        )}
+                      </div>
+                      <div className="settings-row-control">
                         <button
                           type="button"
-                          className="mac-button secondary"
-                          onClick={() => invoke("clear_movement_region")}
+                          className="mac-button secondary compact"
+                          onClick={() => invoke("start_region_selection")}
                         >
-                          {t("settings.clearRegion")}
+                          {configured ? t("settings.reselectRegion") : t("settings.selectRegion")}
                         </button>
-                      )}
-                    </div>
-                    {configured && (
-                      <div className="section-hint" style={{ marginTop: 8 }}>
-                        <InfoIcon className="hint-icon" />
-                        <span>
-                          {t("settings.regionSummary", {
-                            x: String(region.x_min),
-                            y: String(region.y_min),
-                            width: String(Number(region.x_max) - Number(region.x_min)),
-                            height: String(Number(region.y_max) - Number(region.y_min)),
-                          })}
-                        </span>
+                        {configured && (
+                          <button
+                            type="button"
+                            className="mac-button secondary compact"
+                            onClick={() => invoke("clear_movement_region")}
+                          >
+                            {t("settings.clearRegion")}
+                          </button>
+                        )}
                       </div>
-                    )}
-                  </label>
-                </div>
-              );
-            })()}
-          </>
-        )}
+                    </div>
+                  </>
+                );
+              })()}
+            </>
+          )}
 
-        {!(settings.simulate_move ?? DEFAULTS.simulate_move) ? (
-          <div className="section-hint">
-            <InfoIcon className="hint-icon" />
-            <span>{t("settings.movementDisabledHint")}</span>
-          </div>
-        ) : MOVEMENT_REGION_UI_ENABLED &&
-          (settings.movement_region?.enabled ?? DEFAULTS.movement_region?.enabled) ? (
-          <div className="section-hint">
-            <InfoIcon className="hint-icon" />
-            <span>{t("settings.regionEnabledDisablesRangeHint")}</span>
-          </div>
-        ) : (
-          <>
-            <div className="section-row">
-              <label className="field-label">
-                <span>{t("settings.minimumPixels")}</span>
-                <input
-                  type="number"
-                  className="number-input"
-                  min={0}
-                  max={20}
-                  value={settings.move_pixels_min ?? DEFAULTS.move_pixels_min}
-                  onChange={(e) =>
-                    setSettings((s) => ({ ...s, move_pixels_min: Number(e.target.value) || 0 }))
-                  }
-                />
-                <span className="field-unit">px</span>
-              </label>
-            </div>
-            <div className="section-row">
-              <label className="field-label">
-                <span>{t("settings.maximumPixels")}</span>
-                <input
-                  type="number"
-                  className="number-input"
-                  min={0}
-                  max={20}
-                  value={settings.move_pixels_max ?? DEFAULTS.move_pixels_max}
-                  onChange={(e) =>
-                    setSettings((s) => ({ ...s, move_pixels_max: Number(e.target.value) || 0 }))
-                  }
-                />
-                <span className="field-unit">px</span>
-              </label>
-            </div>
-            <div className="section-hint">
+          {!(settings.simulate_move ?? DEFAULTS.simulate_move) ? (
+            <div className="settings-card-hint">
               <InfoIcon className="hint-icon" />
-              <span>{t("settings.rangeHint")}</span>
+              <span>{t("settings.movementDisabledHint")}</span>
             </div>
-          </>
-        )}
-      </div>
+          ) : MOVEMENT_REGION_UI_ENABLED &&
+            (settings.movement_region?.enabled ?? DEFAULTS.movement_region?.enabled) ? (
+            <div className="settings-card-hint">
+              <InfoIcon className="hint-icon" />
+              <span>{t("settings.regionEnabledDisablesRangeHint")}</span>
+            </div>
+          ) : (
+            <>
+              <div className="settings-hairline" />
+              <div className="settings-row">
+                <div className="settings-row-text">
+                  <span className="settings-row-title">{t("settings.minimumPixels")}</span>
+                </div>
+                <div className="settings-row-control">
+                  <input
+                    type="number"
+                    className="number-input"
+                    aria-label={t("settings.minimumPixels")}
+                    min={0}
+                    max={20}
+                    value={settings.move_pixels_min ?? DEFAULTS.move_pixels_min}
+                    onChange={(e) =>
+                      setSettings((s) => ({ ...s, move_pixels_min: Number(e.target.value) || 0 }))
+                    }
+                  />
+                  <span className="field-unit">px</span>
+                </div>
+              </div>
 
-      <div className="preferences-separator"></div>
+              <div className="settings-hairline" />
+              <div className="settings-row">
+                <div className="settings-row-text">
+                  <span className="settings-row-title">{t("settings.maximumPixels")}</span>
+                </div>
+                <div className="settings-row-control">
+                  <input
+                    type="number"
+                    className="number-input"
+                    aria-label={t("settings.maximumPixels")}
+                    min={0}
+                    max={20}
+                    value={settings.move_pixels_max ?? DEFAULTS.move_pixels_max}
+                    onChange={(e) =>
+                      setSettings((s) => ({ ...s, move_pixels_max: Number(e.target.value) || 0 }))
+                    }
+                  />
+                  <span className="field-unit">px</span>
+                </div>
+              </div>
+
+              <div className="settings-card-hint">
+                <InfoIcon className="hint-icon" />
+                <span>{t("settings.rangeHint")}</span>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
 
       {/* Smart Pause */}
-      <div className="preferences-section">
-        <div className="section-header">
+      <div className="settings-group">
+        <div className="settings-group-header">
           <UserActivityIcon className="section-icon" />
-          <label className="section-title">{t("settings.smartPause")}</label>
+          <span>{t("settings.smartPause")}</span>
         </div>
-        <div className="section-row">
-          <label className="checkbox-label">
-            <input
-              type="checkbox"
-              className="mac-checkbox"
-              checked={settings.pause_on_user_activity ?? DEFAULTS.pause_on_user_activity}
-              onChange={(e) =>
-                setSettings((s) => ({ ...s, pause_on_user_activity: e.target.checked }))
-              }
-            />
-            <span>{t("settings.pauseOnUserActivity")}</span>
-          </label>
-        </div>
-        {(settings.pause_on_user_activity ?? DEFAULTS.pause_on_user_activity) && (
-          <div className="section-row">
-            <label className="field-label">
-              <span>{t("settings.idleResumeDelay")}</span>
+        <div className="settings-card">
+          <div className="settings-row">
+            <div className="settings-row-text">
+              <span className="settings-row-title">{t("settings.pauseOnUserActivity")}</span>
+            </div>
+            <div className="settings-row-control">
               <input
-                type="number"
-                className="number-input"
-                min={5}
-                max={600}
-                value={settings.idle_resume_sec ?? DEFAULTS.idle_resume_sec}
+                type="checkbox"
+                className="mac-switch"
+                aria-label={t("settings.pauseOnUserActivity")}
+                checked={settings.pause_on_user_activity ?? DEFAULTS.pause_on_user_activity}
                 onChange={(e) =>
-                  setSettings((s) => ({
-                    ...s,
-                    idle_resume_sec: Number(e.target.value) || 5,
-                  }))
+                  setSettings((s) => ({ ...s, pause_on_user_activity: e.target.checked }))
                 }
               />
-              <span className="field-unit">{t("settings.seconds")}</span>
-            </label>
+            </div>
           </div>
-        )}
-        <div className="section-hint">
-          <InfoIcon className="hint-icon" />
-          <span>{t("settings.smartPauseHint")}</span>
+
+          {(settings.pause_on_user_activity ?? DEFAULTS.pause_on_user_activity) && (
+            <>
+              <div className="settings-hairline" />
+              <div className="settings-row">
+                <div className="settings-row-text">
+                  <span className="settings-row-title">{t("settings.idleResumeDelay")}</span>
+                </div>
+                <div className="settings-row-control">
+                  <input
+                    type="number"
+                    className="number-input"
+                    aria-label={t("settings.idleResumeDelay")}
+                    min={5}
+                    max={600}
+                    value={settings.idle_resume_sec ?? DEFAULTS.idle_resume_sec}
+                    onChange={(e) =>
+                      setSettings((s) => ({
+                        ...s,
+                        idle_resume_sec: Number(e.target.value) || 5,
+                      }))
+                    }
+                  />
+                  <span className="field-unit">{t("settings.seconds")}</span>
+                </div>
+              </div>
+            </>
+          )}
+
+          <div className="settings-card-hint">
+            <InfoIcon className="hint-icon" />
+            <span>{t("settings.smartPauseHint")}</span>
+          </div>
         </div>
       </div>
 
-      <div className="preferences-separator"></div>
-
       {/* Keyboard Shortcut */}
-      <div className="preferences-section">
-        <div className="section-header">
+      <div className="settings-group">
+        <div className="settings-group-header">
           <KeyboardIcon className="section-icon" />
-          <label className="section-title">{t("settings.keyboardShortcut")}</label>
+          <span>{t("settings.keyboardShortcut")}</span>
         </div>
-        <div className="section-row">
-          <label className="field-label">
-            <span>{t("settings.toggleShortcut")}</span>
-            <div className="shortcut-controls">
-              <button
-                type="button"
-                className={`shortcut-recorder ${recordingShortcut ? "recording" : ""}`}
-                onClick={() => setRecordingShortcut(true)}
-                onBlur={() => setRecordingShortcut(false)}
-                onKeyDown={(e) => {
-                  if (!recordingShortcut) return;
-                  e.preventDefault();
-                  e.stopPropagation();
-                  if (e.key === "Escape") {
-                    setRecordingShortcut(false);
-                    return;
-                  }
-                  if (
-                    (e.key === "Backspace" || e.key === "Delete") &&
-                    !e.metaKey &&
-                    !e.ctrlKey &&
-                    !e.altKey &&
-                    !e.shiftKey
-                  ) {
-                    setSettings((s) => ({ ...s, toggle_shortcut: "" }));
-                    setRecordingShortcut(false);
-                    return;
-                  }
-                  const recorded = keyEventToShortcut(e);
-                  if (recorded) {
-                    setSettings((s) => ({ ...s, toggle_shortcut: recorded }));
-                    setRecordingShortcut(false);
-                  }
-                }}
-              >
-                {recordingShortcut
-                  ? t("settings.pressShortcut")
-                  : settings.toggle_shortcut
-                    ? formatShortcutForDisplay(settings.toggle_shortcut)
-                    : t("settings.shortcutNotSet")}
-              </button>
-              {(settings.toggle_shortcut ?? "") !== "" && (
+        <div className="settings-card">
+          <div className="settings-row">
+            <div className="settings-row-text">
+              <span className="settings-row-title">{t("settings.toggleShortcut")}</span>
+            </div>
+            <div className="settings-row-control">
+              <div className="shortcut-controls">
                 <button
                   type="button"
-                  className="mac-button secondary"
-                  onClick={() => {
-                    setRecordingShortcut(false);
-                    setSettings((s) => ({ ...s, toggle_shortcut: "" }));
+                  className={`shortcut-recorder ${recordingShortcut ? "recording" : ""}`}
+                  onClick={() => setRecordingShortcut(true)}
+                  onBlur={() => setRecordingShortcut(false)}
+                  onKeyDown={(e) => {
+                    if (!recordingShortcut) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (e.key === "Escape") {
+                      setRecordingShortcut(false);
+                      return;
+                    }
+                    if (
+                      (e.key === "Backspace" || e.key === "Delete") &&
+                      !e.metaKey &&
+                      !e.ctrlKey &&
+                      !e.altKey &&
+                      !e.shiftKey
+                    ) {
+                      setSettings((s) => ({ ...s, toggle_shortcut: "" }));
+                      setRecordingShortcut(false);
+                      return;
+                    }
+                    const recorded = keyEventToShortcut(e);
+                    if (recorded) {
+                      setSettings((s) => ({ ...s, toggle_shortcut: recorded }));
+                      setRecordingShortcut(false);
+                    }
                   }}
                 >
-                  {t("settings.clearShortcut")}
+                  {recordingShortcut ? (
+                    <span>{t("settings.pressShortcut")}</span>
+                  ) : settings.toggle_shortcut ? (
+                    formatShortcutParts(settings.toggle_shortcut).map((part, idx) => (
+                      <span key={idx} className="keycap">
+                        {part}
+                      </span>
+                    ))
+                  ) : (
+                    <span className="shortcut-placeholder">{t("settings.shortcutNotSet")}</span>
+                  )}
                 </button>
-              )}
+                {(settings.toggle_shortcut ?? "") !== "" && (
+                  <button
+                    type="button"
+                    className="mac-button secondary compact"
+                    onClick={() => {
+                      setRecordingShortcut(false);
+                      setSettings((s) => ({ ...s, toggle_shortcut: "" }));
+                    }}
+                  >
+                    {t("settings.clearShortcut")}
+                  </button>
+                )}
+              </div>
             </div>
-          </label>
-        </div>
-        <div className="section-hint">
-          <InfoIcon className="hint-icon" />
-          <span>{t("settings.toggleShortcutHint")}</span>
+          </div>
+
+          <div className="settings-card-hint">
+            <InfoIcon className="hint-icon" />
+            <span>{t("settings.toggleShortcutHint")}</span>
+          </div>
         </div>
       </div>
     </>
@@ -690,47 +785,57 @@ export function SettingsPage() {
 
   const renderAdvancedTab = () => (
     <>
-      <div className="preferences-section">
-        <div className="section-header">
+      <div className="settings-group">
+        <div className="settings-group-header">
           <SystemIcon className="section-icon" />
-          <label className="section-title">{t("settings.systemBehavior")}</label>
+          <span>{t("settings.systemBehavior")}</span>
         </div>
-        <div className="section-row">
-          <label className="checkbox-label">
-            <input
-              type="checkbox"
-              className="mac-checkbox"
-              checked={settings.prevent_sleep ?? DEFAULTS.prevent_sleep}
-              onChange={(e) => setSettings((s) => ({ ...s, prevent_sleep: e.target.checked }))}
-            />
-            <span>{t("settings.preventSleep")}</span>
-          </label>
+        <div className="settings-card">
+          <div className="settings-row">
+            <div className="settings-row-text">
+              <span className="settings-row-title">{t("settings.preventSleep")}</span>
+            </div>
+            <div className="settings-row-control">
+              <input
+                type="checkbox"
+                className="mac-switch"
+                aria-label={t("settings.preventSleep")}
+                checked={settings.prevent_sleep ?? DEFAULTS.prevent_sleep}
+                onChange={(e) => setSettings((s) => ({ ...s, prevent_sleep: e.target.checked }))}
+              />
+            </div>
+          </div>
         </div>
       </div>
 
-      <div className="preferences-separator"></div>
-
-      <div className="preferences-section">
-        <div className="section-header">
+      <div className="settings-group">
+        <div className="settings-group-header">
           <LanguageIcon className="section-icon" />
-          <label className="section-title">{t("settings.language")}</label>
+          <span>{t("settings.language")}</span>
         </div>
-        <div className="section-row">
-          <div className="language-selector">
-            <button
-              type="button"
-              className={`language-option ${language === "en" ? "active" : ""}`}
-              onClick={() => setLanguage("en")}
-            >
-              {t("settings.english")}
-            </button>
-            <button
-              type="button"
-              className={`language-option ${language === "zh" ? "active" : ""}`}
-              onClick={() => setLanguage("zh")}
-            >
-              {t("settings.chinese")}
-            </button>
+        <div className="settings-card">
+          <div className="settings-row">
+            <div className="settings-row-text">
+              <span className="settings-row-title">{t("settings.language")}</span>
+            </div>
+            <div className="settings-row-control">
+              <div className="language-selector">
+                <button
+                  type="button"
+                  className={`language-option ${language === "en" ? "active" : ""}`}
+                  onClick={() => setLanguage("en")}
+                >
+                  {t("settings.english")}
+                </button>
+                <button
+                  type="button"
+                  className={`language-option ${language === "zh" ? "active" : ""}`}
+                  onClick={() => setLanguage("zh")}
+                >
+                  {t("settings.chinese")}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -739,20 +844,26 @@ export function SettingsPage() {
 
   return (
     <div className="preferences-window">
-      <div className="preferences-tabs">
-        <div
-          className={`preferences-tab ${activeTab === "general" ? "active" : ""}`}
-          onClick={() => setActiveTab("general")}
-        >
-          <GearIcon className="tab-icon" />
-          <span>{t("settings.general")}</span>
+      <div className="preferences-header">
+        <div className="preferences-brand">
+          <StayActiveBrandMark />
+          <span className="preferences-brand-title">{t("settings.title")}</span>
         </div>
-        <div
-          className={`preferences-tab ${activeTab === "advanced" ? "active" : ""}`}
-          onClick={() => setActiveTab("advanced")}
-        >
-          <AdvancedIcon className="tab-icon" />
-          <span>{t("settings.advanced")}</span>
+        <div className="preferences-tabs">
+          <div
+            className={`preferences-tab ${activeTab === "general" ? "active" : ""}`}
+            onClick={() => setActiveTab("general")}
+          >
+            <GearIcon className="tab-icon" />
+            <span>{t("settings.general")}</span>
+          </div>
+          <div
+            className={`preferences-tab ${activeTab === "advanced" ? "active" : ""}`}
+            onClick={() => setActiveTab("advanced")}
+          >
+            <AdvancedIcon className="tab-icon" />
+            <span>{t("settings.advanced")}</span>
+          </div>
         </div>
       </div>
 

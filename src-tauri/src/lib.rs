@@ -28,6 +28,8 @@ pub(crate) struct RemainingMenuItem(pub std::sync::Mutex<Option<MenuItem<tauri::
 #[cfg(any(windows, target_os = "macos"))]
 const TRAY_ICON_ON: Image<'_> = tauri::include_image!("icons/tray-on.png");
 #[cfg(any(windows, target_os = "macos"))]
+const TRAY_ICON_PAUSED: Image<'_> = tauri::include_image!("icons/tray-paused.png");
+#[cfg(any(windows, target_os = "macos"))]
 const TRAY_ICON_OFF: Image<'_> = tauri::include_image!("icons/tray-off.png");
 
 /// Target tray icon size (points). Use 44 for @2x retina so content fills the menu bar slot.
@@ -41,6 +43,9 @@ fn scale_icon_for_tray(icon: &Image<'_>) -> Image<'static> {
     let w = icon.width();
     let h = icon.height();
     let rgba = icon.rgba();
+    if w == TRAY_ICON_SIZE && h == TRAY_ICON_SIZE {
+        return Image::new_owned(rgba.to_vec(), w, h);
+    }
     let img = match RgbaImage::from_raw(w, h, rgba.to_vec()) {
         Some(i) => i,
         None => return Image::new_owned(rgba.to_vec(), w, h),
@@ -96,6 +101,9 @@ struct MenuTranslations {
     remaining: &'static str,
     cancel_countdown_title: &'static str,
     cancel_countdown_message: &'static str,
+    tooltip_off: &'static str,
+    tooltip_paused: &'static str,
+    tooltip_active: &'static str,
 }
 
 #[cfg(any(windows, target_os = "macos"))]
@@ -116,6 +124,9 @@ fn get_menu_translations(lang: &str) -> MenuTranslations {
             remaining: "剩余",
             cancel_countdown_title: "取消倒计时？",
             cancel_countdown_message: "停止自动停止定时器，保持 Stay Active 运行直到手动关闭。",
+            tooltip_off: "StayActive：未启用",
+            tooltip_paused: "StayActive：已暂停（用户操作中）",
+            tooltip_active: "StayActive：运行中",
         },
         _ => MenuTranslations {
             stay_active: "Stay Active",
@@ -132,6 +143,9 @@ fn get_menu_translations(lang: &str) -> MenuTranslations {
             remaining: "remaining",
             cancel_countdown_title: "Cancel countdown?",
             cancel_countdown_message: "Stop the auto-stop timer and keep Stay Active running until you turn it off.",
+            tooltip_off: "StayActive: Off",
+            tooltip_paused: "StayActive: Paused (user active)",
+            tooltip_active: "StayActive: Active",
         },
     }
 }
@@ -351,18 +365,62 @@ pub(crate) fn apply_toggle_shortcut(
     Ok(())
 }
 
-/// Updates the tray icon to match stay-active state. Call after start/stop or timer_ended.
+#[cfg(any(windows, target_os = "macos"))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TrayIconState {
+    Off,
+    Paused,
+    Active,
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+pub(crate) fn tray_icon_state(running: bool, paused: bool) -> TrayIconState {
+    if !running {
+        TrayIconState::Off
+    } else if paused {
+        TrayIconState::Paused
+    } else {
+        TrayIconState::Active
+    }
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn current_tray_icon_state() -> TrayIconState {
+    tray_icon_state(
+        automation::is_running(),
+        automation::is_paused_for_user_activity(),
+    )
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn icon_for_state(state: TrayIconState) -> Image<'static> {
+    match state {
+        TrayIconState::Off => scale_icon_for_tray(&TRAY_ICON_OFF),
+        TrayIconState::Paused => scale_icon_for_tray(&TRAY_ICON_PAUSED),
+        TrayIconState::Active => scale_icon_for_tray(&TRAY_ICON_ON),
+    }
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn tooltip_for_state(state: TrayIconState, lang: &str) -> &'static str {
+    let t = get_menu_translations(lang);
+    match state {
+        TrayIconState::Off => t.tooltip_off,
+        TrayIconState::Paused => t.tooltip_paused,
+        TrayIconState::Active => t.tooltip_active,
+    }
+}
+
+/// Updates the tray icon and tooltip to match stay-active & smart-pause state.
 #[cfg(any(windows, target_os = "macos"))]
 pub(crate) fn update_tray_icon(app: &tauri::AppHandle) {
-    let running = automation::is_running();
-    dev_log!("update_tray_icon: is_running={}", running);
+    let state = current_tray_icon_state();
+    let lang = settings::load().language;
+    dev_log!("update_tray_icon: state={:?}", state);
     if let Some(tray) = app.try_state::<TrayIcon<tauri::Wry>>() {
-        let icon = if running {
-            scale_icon_for_tray(&TRAY_ICON_ON)
-        } else {
-            scale_icon_for_tray(&TRAY_ICON_OFF)
-        };
+        let icon = icon_for_state(state);
         let _ = tray.set_icon(Some(icon));
+        let _ = tray.set_tooltip(Some(tooltip_for_state(state, lang.as_str())));
         #[cfg(target_os = "macos")]
         let _ = tray.set_icon_as_template(true);
     }
@@ -397,13 +455,12 @@ pub fn run() {
             {
                 app.manage(RemainingMenuItem(std::sync::Mutex::new(None)));
                 let menu = build_tray_menu(app.handle())?;
-                let initial_icon = if automation::is_running() {
-                    scale_icon_for_tray(&TRAY_ICON_ON)
-                } else {
-                    scale_icon_for_tray(&TRAY_ICON_OFF)
-                };
+                let initial_state = current_tray_icon_state();
+                let initial_icon = icon_for_state(initial_state);
+                let initial_lang = settings::load().language;
                 let tray = TrayIconBuilder::new()
                     .icon(initial_icon)
+                    .tooltip(tooltip_for_state(initial_state, initial_lang.as_str()))
                     .menu(&menu)
                     .on_menu_event(move |app, event| {
                         dev_log!("menu_event: id={}", event.id.as_ref());
@@ -554,7 +611,7 @@ pub fn run() {
 
 #[cfg(all(test, any(windows, target_os = "macos")))]
 mod tests {
-    use super::format_remaining;
+    use super::{format_remaining, tray_icon_state, TrayIconState};
 
     #[test]
     fn format_remaining_displays_minutes_and_hours() {
@@ -562,5 +619,13 @@ mod tests {
         assert_eq!(format_remaining(605, "en"), "10:05 remaining");
         assert_eq!(format_remaining(3661, "en"), "1:01:01 remaining");
         assert_eq!(format_remaining(3661, "zh"), "1:01:01 剩余");
+    }
+
+    #[test]
+    fn tray_icon_state_maps_off_paused_and_active() {
+        assert_eq!(tray_icon_state(false, false), TrayIconState::Off);
+        assert_eq!(tray_icon_state(false, true), TrayIconState::Off);
+        assert_eq!(tray_icon_state(true, true), TrayIconState::Paused);
+        assert_eq!(tray_icon_state(true, false), TrayIconState::Active);
     }
 }
