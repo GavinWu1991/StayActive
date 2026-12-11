@@ -145,12 +145,17 @@ pub async fn set_settings(
 ) -> Result<(), String> {
     let mut s = s;
     settings::validate(&mut s);
-    #[cfg(any(windows, target_os = "macos"))]
-    let old_lang = settings::load().language.clone();
+    let old = settings::load();
+    if s.toggle_shortcut != old.toggle_shortcut {
+        if let Err(e) = crate::apply_toggle_shortcut(&app, &s.toggle_shortcut) {
+            let _ = crate::apply_toggle_shortcut(&app, &old.toggle_shortcut);
+            return Err(format!("Failed to register shortcut: {}", e));
+        }
+    }
     settings::save(&s)?;
-    // If language changed, refresh menu
+    // If language or shortcut changed, refresh menu
     #[cfg(any(windows, target_os = "macos"))]
-    if s.language != old_lang {
+    if s.language != old.language || s.toggle_shortcut != old.toggle_shortcut {
         crate::refresh_tray_menu(&app);
     }
     // If stay-active is on, restart loop so new settings apply immediately.
@@ -334,8 +339,11 @@ fn spawn_timer_task(app: AppHandle, gen: u64) {
                 return;
             }
 
-            #[cfg(any(windows, target_os = "macos"))]
-            crate::refresh_tray_menu(&app);
+            let (active_now, rem_now, _, _) = timer::state();
+            if active_now && rem_now > 0 {
+                #[cfg(any(windows, target_os = "macos"))]
+                crate::update_timer_menu_text(&app, rem_now);
+            }
         }
     });
 }

@@ -23,6 +23,9 @@ use tokio::sync::Mutex;
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
 #[cfg(any(windows, target_os = "macos"))]
+pub(crate) struct RemainingMenuItem(pub std::sync::Mutex<Option<MenuItem<tauri::Wry>>>);
+
+#[cfg(any(windows, target_os = "macos"))]
 const TRAY_ICON_ON: Image<'_> = tauri::include_image!("icons/tray-on.png");
 #[cfg(any(windows, target_os = "macos"))]
 const TRAY_ICON_OFF: Image<'_> = tauri::include_image!("icons/tray-off.png");
@@ -196,14 +199,22 @@ fn build_tray_menu(app: &tauri::AppHandle) -> Result<tauri::menu::Menu<tauri::Wr
     let lang = s.language.as_str();
     let t = get_menu_translations(lang);
     dev_log!("build_tray_menu: is_running={} timer_active={} remaining_secs={} lang={}", running, active, remaining_secs, lang);
+    let accel = if s.toggle_shortcut.is_empty() {
+        None
+    } else {
+        Some(s.toggle_shortcut.as_str())
+    };
     let toggle_i = CheckMenuItem::with_id(
         app,
         "toggle",
         t.stay_active,
         true,
         running,
-        None::<&str>,
-    )?;
+        accel,
+    )
+    .or_else(|_| {
+        CheckMenuItem::with_id(app, "toggle", t.stay_active, true, running, None::<&str>)
+    })?;
     let paused = running && automation::is_paused_for_user_activity();
     let pause_status_i = if paused {
         Some(MenuItem::with_id(
@@ -239,6 +250,12 @@ fn build_tray_menu(app: &tauri::AppHandle) -> Result<tauri::menu::Menu<tauri::Wr
         None
     };
 
+    if let Some(state) = app.try_state::<RemainingMenuItem>() {
+        if let Ok(mut guard) = state.0.lock() {
+            *guard = remaining_i.clone();
+        }
+    }
+
     let mut items: Vec<&dyn IsMenuItem<_>> = vec![&toggle_i];
     if let Some(ref pause_item) = pause_status_i {
         items.push(pause_item);
@@ -267,6 +284,73 @@ pub(crate) fn refresh_tray_menu(app: &tauri::AppHandle) {
     }
 }
 
+/// Updates only the remaining-time menu item's text in place so open menus do not auto-close.
+#[cfg(any(windows, target_os = "macos"))]
+pub(crate) fn update_timer_menu_text(app: &tauri::AppHandle, remaining_secs: u64) {
+    let lang = settings::load().language;
+    let text = format_remaining(remaining_secs, lang.as_str());
+    if let Some(state) = app.try_state::<RemainingMenuItem>() {
+        if let Ok(guard) = state.0.lock() {
+            if let Some(ref item) = *guard {
+                let _ = item.set_text(text);
+            }
+        }
+    }
+}
+
+/// Toggles Stay Active on/off and syncs tray icon & menu.
+#[cfg(any(windows, target_os = "macos"))]
+pub(crate) async fn toggle_stay_active_internal(app: tauri::AppHandle) {
+    let handle = app.state::<commands::LoopHandle>();
+    let running = automation::is_running();
+    if running {
+        let _ = commands::stop_stay_active(app.clone(), handle).await;
+    } else {
+        let _ = app.emit(
+            "stay_active_state_changed",
+            serde_json::json!({ "active": true }),
+        );
+        if let Err(e) = commands::start_stay_active(app.clone(), handle).await {
+            eprintln!("start_stay_active: {}", e);
+        }
+    }
+    update_tray_icon(&app);
+    refresh_tray_menu(&app);
+}
+
+/// Registers (or clears) the global toggle shortcut.
+#[cfg(any(windows, target_os = "macos"))]
+pub(crate) fn apply_toggle_shortcut(
+    app: &tauri::AppHandle,
+    shortcut_str: &str,
+) -> Result<(), String> {
+    use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+    let gs = app.global_shortcut();
+    gs.unregister_all().map_err(|e| e.to_string())?;
+    let trimmed = shortcut_str.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    gs.on_shortcut(trimmed, |app_handle, _shortcut, event| {
+        if event.state() == ShortcutState::Pressed {
+            let app_clone = app_handle.clone();
+            tauri::async_runtime::spawn(async move {
+                toggle_stay_active_internal(app_clone).await;
+            });
+        }
+    })
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+pub(crate) fn apply_toggle_shortcut(
+    _app: &tauri::AppHandle,
+    _shortcut_str: &str,
+) -> Result<(), String> {
+    Ok(())
+}
+
 /// Updates the tray icon to match stay-active state. Call after start/stop or timer_ended.
 #[cfg(any(windows, target_os = "macos"))]
 pub(crate) fn update_tray_icon(app: &tauri::AppHandle) {
@@ -289,6 +373,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(commands::LoopHandle(Arc::new(Mutex::new(None::<std::thread::JoinHandle<()>>))))
         .invoke_handler(tauri::generate_handler![
             commands::check_accessibility_permission,
@@ -310,6 +395,7 @@ pub fn run() {
         .setup(|app| {
             #[cfg(any(windows, target_os = "macos"))]
             {
+                app.manage(RemainingMenuItem(std::sync::Mutex::new(None)));
                 let menu = build_tray_menu(app.handle())?;
                 let initial_icon = if automation::is_running() {
                     scale_icon_for_tray(&TRAY_ICON_ON)
@@ -324,18 +410,7 @@ pub fn run() {
                         match event.id.as_ref() {
                             "toggle" => {
                                 tauri::async_runtime::block_on(async {
-                                    let handle = app.state::<commands::LoopHandle>();
-                                    let running = automation::is_running();
-                                    if running {
-                                        let _ = commands::stop_stay_active(app.clone(), handle).await;
-                                    } else {
-                                        let _ = app.emit("stay_active_state_changed", serde_json::json!({ "active": true }));
-                                        if let Err(e) = commands::start_stay_active(app.clone(), handle).await {
-                                            eprintln!("start_stay_active: {}", e);
-                                        }
-                                    }
-                                    update_tray_icon(app);
-                                    refresh_tray_menu(app);
+                                    toggle_stay_active_internal(app.clone()).await;
                                 });
                             }
                             "timer_custom" => {
@@ -405,6 +480,15 @@ pub fn run() {
                 #[cfg(target_os = "macos")]
                 let _ = tray.set_icon_as_template(true);
                 app.manage(tray);
+
+                let s = settings::load();
+                if let Err(e) = apply_toggle_shortcut(app.handle(), &s.toggle_shortcut) {
+                    dev_log!(
+                        "Failed to register toggle shortcut '{}': {}",
+                        s.toggle_shortcut,
+                        e
+                    );
+                }
             }
 
             if !permission::check_accessibility_permission() {

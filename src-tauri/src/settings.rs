@@ -32,6 +32,8 @@ pub struct Settings {
     pub pause_on_user_activity: bool,
     #[serde(default = "default_idle_resume_sec")]
     pub idle_resume_sec: u64,
+    #[serde(default = "default_toggle_shortcut")]
+    pub toggle_shortcut: String,
     #[serde(default = "default_language")]
     pub language: String,
     /// Optional movement region; when enabled, overrides range-based movement.
@@ -79,6 +81,9 @@ fn default_pause_on_user_activity() -> bool {
 fn default_idle_resume_sec() -> u64 {
     60
 }
+fn default_toggle_shortcut() -> String {
+    "CommandOrControl+Shift+S".to_string()
+}
 fn default_language() -> String {
     "en".to_string()
 }
@@ -97,6 +102,7 @@ impl Default for Settings {
             prevent_sleep: true,
             pause_on_user_activity: true,
             idle_resume_sec: 60,
+            toggle_shortcut: default_toggle_shortcut(),
             language: "en".to_string(),
             movement_region: MovementRegion::default(),
         }
@@ -130,6 +136,7 @@ pub fn validate(s: &mut Settings) {
     s.idle_resume_sec = s
         .idle_resume_sec
         .clamp(IDLE_RESUME_MIN_SEC, IDLE_RESUME_MAX_SEC);
+    s.toggle_shortcut = s.toggle_shortcut.trim().to_string();
 
     if !MOVEMENT_REGION_FEATURE_ENABLED {
         s.movement_region = MovementRegion::default();
@@ -252,5 +259,30 @@ mod tests {
         s.idle_resume_sec = 45;
         validate(&mut s);
         assert_eq!(s.idle_resume_sec, 45);
+    }
+
+    #[test]
+    fn toggle_shortcut_defaults_and_validates() {
+        let s = Settings::default();
+        assert_eq!(s.toggle_shortcut, "CommandOrControl+Shift+S");
+
+        let legacy_json = r#"{"interval_min_sec": 30, "interval_max_sec": 60}"#;
+        let legacy: Settings =
+            serde_json::from_str(legacy_json).expect("legacy JSON should deserialize");
+        assert_eq!(legacy.toggle_shortcut, "CommandOrControl+Shift+S");
+
+        let mut trimmed = Settings {
+            toggle_shortcut: "  CommandOrControl+Alt+K  ".to_string(),
+            ..Settings::default()
+        };
+        validate(&mut trimmed);
+        assert_eq!(trimmed.toggle_shortcut, "CommandOrControl+Alt+K");
+
+        let mut cleared = Settings {
+            toggle_shortcut: "   ".to_string(),
+            ..Settings::default()
+        };
+        validate(&mut cleared);
+        assert_eq!(cleared.toggle_shortcut, "");
     }
 }

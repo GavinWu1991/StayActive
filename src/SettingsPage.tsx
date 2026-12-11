@@ -18,6 +18,7 @@ export interface Settings {
   prevent_sleep?: boolean;
   pause_on_user_activity?: boolean;
   idle_resume_sec?: number;
+  toggle_shortcut?: string;
   language?: string;
 }
 
@@ -110,6 +111,13 @@ const UserActivityIcon = ({ className }: { className?: string }) => (
   </svg>
 );
 
+const KeyboardIcon = ({ className }: { className?: string }) => (
+  <svg className={className} width="16" height="16" viewBox="0 0 16 16" fill="none">
+    <rect x="1.5" y="3.5" width="13" height="9" rx="1.5" stroke="currentColor" strokeWidth="1.2" fill="none" />
+    <path d="M4 6.5H5.5M7.25 6.5H8.75M10.5 6.5H12M5 9.5H11" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+  </svg>
+);
+
 const InfoIcon = ({ className }: { className?: string }) => (
   <svg className={className} width="14" height="14" viewBox="0 0 14 14" fill="none">
     <circle cx="7" cy="7" r="6" stroke="currentColor" strokeWidth="1.2" fill="none" />
@@ -131,12 +139,77 @@ const DEFAULTS: Settings = {
   prevent_sleep: true,
   pause_on_user_activity: true,
   idle_resume_sec: 60,
+  toggle_shortcut: "CommandOrControl+Shift+S",
 };
+
+function formatShortcutForDisplay(shortcut: string): string {
+  if (!shortcut) return "";
+  return shortcut
+    .split("+")
+    .map((part) => {
+      const p = part.trim();
+      if (p === "CommandOrControl" || p === "Super" || p === "Meta") return "⌘";
+      if (p === "Control" || p === "Ctrl") return "⌃";
+      if (p === "Alt" || p === "Option") return "⌥";
+      if (p === "Shift") return "⇧";
+      return p;
+    })
+    .join(" ");
+}
+
+const CODE_KEY_MAP: Record<string, string> = {
+  Space: "Space",
+  ArrowUp: "Up",
+  ArrowDown: "Down",
+  ArrowLeft: "Left",
+  ArrowRight: "Right",
+  Minus: "-",
+  Equal: "=",
+  BracketLeft: "[",
+  BracketRight: "]",
+  Slash: "/",
+  Period: ".",
+  Comma: ",",
+  Semicolon: ";",
+  Quote: "'",
+  Backquote: "`",
+};
+
+function keyEventToShortcut(e: React.KeyboardEvent): string | null {
+  if (["Meta", "Control", "Alt", "Shift"].includes(e.key)) {
+    return null;
+  }
+  let keyName: string | null = null;
+  if (e.code.startsWith("Key") && e.code.length === 4) {
+    keyName = e.code.slice(3);
+  } else if (e.code.startsWith("Digit") && e.code.length === 6) {
+    keyName = e.code.slice(5);
+  } else if (/^F([1-9]|1[0-2])$/.test(e.code)) {
+    keyName = e.code;
+  } else if (e.code in CODE_KEY_MAP) {
+    keyName = CODE_KEY_MAP[e.code];
+  }
+  if (!keyName) return null;
+
+  const isFunctionKey = /^F([1-9]|1[0-2])$/.test(keyName);
+  if (!isFunctionKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    return null;
+  }
+
+  const parts: string[] = [];
+  if (e.metaKey) parts.push("CommandOrControl");
+  if (e.ctrlKey) parts.push("Control");
+  if (e.altKey) parts.push("Alt");
+  if (e.shiftKey) parts.push("Shift");
+  parts.push(keyName);
+  return parts.join("+");
+}
 
 export function SettingsPage() {
   const { t, language, setLanguage } = useI18n();
   const [activeTab, setActiveTab] = useState<TabType>("general");
   const [settings, setSettings] = useState<Settings>(DEFAULTS);
+  const [recordingShortcut, setRecordingShortcut] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -199,6 +272,7 @@ export function SettingsPage() {
         prevent_sleep: settings.prevent_sleep ?? DEFAULTS.prevent_sleep,
         pause_on_user_activity: settings.pause_on_user_activity ?? DEFAULTS.pause_on_user_activity,
         idle_resume_sec: Number(settings.idle_resume_sec ?? DEFAULTS.idle_resume_sec),
+        toggle_shortcut: settings.toggle_shortcut ?? DEFAULTS.toggle_shortcut,
         language: language,
       },
     })
@@ -539,6 +613,76 @@ export function SettingsPage() {
         <div className="section-hint">
           <InfoIcon className="hint-icon" />
           <span>{t("settings.smartPauseHint")}</span>
+        </div>
+      </div>
+
+      <div className="preferences-separator"></div>
+
+      {/* Keyboard Shortcut */}
+      <div className="preferences-section">
+        <div className="section-header">
+          <KeyboardIcon className="section-icon" />
+          <label className="section-title">{t("settings.keyboardShortcut")}</label>
+        </div>
+        <div className="section-row">
+          <label className="field-label">
+            <span>{t("settings.toggleShortcut")}</span>
+            <div className="shortcut-controls">
+              <button
+                type="button"
+                className={`shortcut-recorder ${recordingShortcut ? "recording" : ""}`}
+                onClick={() => setRecordingShortcut(true)}
+                onBlur={() => setRecordingShortcut(false)}
+                onKeyDown={(e) => {
+                  if (!recordingShortcut) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (e.key === "Escape") {
+                    setRecordingShortcut(false);
+                    return;
+                  }
+                  if (
+                    (e.key === "Backspace" || e.key === "Delete") &&
+                    !e.metaKey &&
+                    !e.ctrlKey &&
+                    !e.altKey &&
+                    !e.shiftKey
+                  ) {
+                    setSettings((s) => ({ ...s, toggle_shortcut: "" }));
+                    setRecordingShortcut(false);
+                    return;
+                  }
+                  const recorded = keyEventToShortcut(e);
+                  if (recorded) {
+                    setSettings((s) => ({ ...s, toggle_shortcut: recorded }));
+                    setRecordingShortcut(false);
+                  }
+                }}
+              >
+                {recordingShortcut
+                  ? t("settings.pressShortcut")
+                  : settings.toggle_shortcut
+                    ? formatShortcutForDisplay(settings.toggle_shortcut)
+                    : t("settings.shortcutNotSet")}
+              </button>
+              {(settings.toggle_shortcut ?? "") !== "" && (
+                <button
+                  type="button"
+                  className="mac-button secondary"
+                  onClick={() => {
+                    setRecordingShortcut(false);
+                    setSettings((s) => ({ ...s, toggle_shortcut: "" }));
+                  }}
+                >
+                  {t("settings.clearShortcut")}
+                </button>
+              )}
+            </div>
+          </label>
+        </div>
+        <div className="section-hint">
+          <InfoIcon className="hint-icon" />
+          <span>{t("settings.toggleShortcutHint")}</span>
         </div>
       </div>
     </>

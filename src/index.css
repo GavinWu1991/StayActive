@@ -514,3 +514,38 @@ body {
   bottom: 24px;
   max-width: 360px;
 }
+
+.shortcut-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.shortcut-recorder {
+  min-width: 140px;
+  padding: 5px 12px;
+  border: 1px solid #d2d2d7;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #1d1d1f;
+  font-size: 13px;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.shortcut-recorder:hover {
+  border-color: #aeaeb2;
+}
+
+.shortcut-recorder.recording,
+.shortcut-recorder:focus {
+  outline: none;
+  border-color: #007aff;
+  box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.2);
+}
+
+.shortcut-recorder.recording {
+  color: #007aff;
+}
