@@ -72,24 +72,37 @@ pub async fn start_stay_active(app: AppHandle, handle: State<'_, LoopHandle>) ->
     }
     automation::set_running(true);
     automation::clear_cancelled();
+    automation::set_paused_for_user_activity(false);
     dev_log!("start_stay_active set_running(true), spawning loop");
     let s = settings::load();
+    let app_cb = app.clone();
+    let config = automation::AutomationConfig {
+        interval_min_sec: s.interval_min_sec,
+        interval_max_sec: s.interval_max_sec,
+        random_interval: s.random_interval,
+        move_pixels_min: s.move_pixels_min,
+        move_pixels_max: s.move_pixels_max,
+        simulate_move: s.simulate_move,
+        simulate_click: s.simulate_click,
+        click_button: s.click_button,
+        prevent_sleep: s.prevent_sleep,
+        pause_on_user_activity: s.pause_on_user_activity,
+        idle_resume_sec: s.idle_resume_sec,
+    };
     let join = std::thread::spawn(move || {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            automation::run_loop_blocking(
-                s.interval_min_sec,
-                s.interval_max_sec,
-                s.random_interval,
-                s.move_pixels_min,
-                s.move_pixels_max,
-                s.simulate_move,
-                s.simulate_click,
-                s.click_button,
-                s.prevent_sleep,
-            );
+            automation::run_loop_blocking(config, move |paused| {
+                let _ = app_cb.emit(
+                    "stay_active_pause_changed",
+                    serde_json::json!({ "paused": paused }),
+                );
+                #[cfg(any(windows, target_os = "macos"))]
+                crate::refresh_tray_menu(&app_cb);
+            });
         }));
         if let Err(e) = result {
             dev_log!("automation thread panic: {:?}", e);
+            automation::set_paused_for_user_activity(false);
             automation::set_running(false);
         }
     });
@@ -105,6 +118,7 @@ pub async fn stop_stay_active(app: AppHandle, handle: State<'_, LoopHandle>) -> 
     dev_log!("stop_stay_active enter, is_running={}", automation::is_running());
     automation::cancel();
     timer::clear();
+    automation::set_paused_for_user_activity(false);
     automation::set_running(false);
     let _ = app.emit("stay_active_state_changed", serde_json::json!({ "active": false }));
     // Join automation thread in background so this command can return immediately.

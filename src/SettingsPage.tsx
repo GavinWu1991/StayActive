@@ -16,6 +16,8 @@ export interface Settings {
   simulate_click?: boolean;
   click_button?: string;
   prevent_sleep?: boolean;
+  pause_on_user_activity?: boolean;
+  idle_resume_sec?: number;
   language?: string;
 }
 
@@ -96,6 +98,18 @@ const LanguageIcon = ({ className }: { className?: string }) => (
   </svg>
 );
 
+const UserActivityIcon = ({ className }: { className?: string }) => (
+  <svg className={className} width="16" height="16" viewBox="0 0 16 16" fill="none">
+    <circle cx="8" cy="5" r="2.5" stroke="currentColor" strokeWidth="1.2" fill="none" />
+    <path
+      d="M3.5 13.5C3.5 11.2 5.5 9.5 8 9.5C10.5 9.5 12.5 11.2 12.5 13.5"
+      stroke="currentColor"
+      strokeWidth="1.2"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
 const InfoIcon = ({ className }: { className?: string }) => (
   <svg className={className} width="14" height="14" viewBox="0 0 14 14" fill="none">
     <circle cx="7" cy="7" r="6" stroke="currentColor" strokeWidth="1.2" fill="none" />
@@ -115,6 +129,8 @@ const DEFAULTS: Settings = {
   simulate_click: true,
   click_button: "left",
   prevent_sleep: true,
+  pause_on_user_activity: true,
+  idle_resume_sec: 60,
 };
 
 export function SettingsPage() {
@@ -181,6 +197,8 @@ export function SettingsPage() {
         simulate_click: settings.simulate_click ?? DEFAULTS.simulate_click,
         click_button: settings.click_button ?? DEFAULTS.click_button,
         prevent_sleep: settings.prevent_sleep ?? DEFAULTS.prevent_sleep,
+        pause_on_user_activity: settings.pause_on_user_activity ?? DEFAULTS.pause_on_user_activity,
+        idle_resume_sec: Number(settings.idle_resume_sec ?? DEFAULTS.idle_resume_sec),
         language: language,
       },
     })
@@ -474,6 +492,54 @@ export function SettingsPage() {
             </div>
           </>
         )}
+      </div>
+
+      <div className="preferences-separator"></div>
+
+      {/* Smart Pause */}
+      <div className="preferences-section">
+        <div className="section-header">
+          <UserActivityIcon className="section-icon" />
+          <label className="section-title">{t("settings.smartPause")}</label>
+        </div>
+        <div className="section-row">
+          <label className="checkbox-label">
+            <input
+              type="checkbox"
+              className="mac-checkbox"
+              checked={settings.pause_on_user_activity ?? DEFAULTS.pause_on_user_activity}
+              onChange={(e) =>
+                setSettings((s) => ({ ...s, pause_on_user_activity: e.target.checked }))
+              }
+            />
+            <span>{t("settings.pauseOnUserActivity")}</span>
+          </label>
+        </div>
+        {(settings.pause_on_user_activity ?? DEFAULTS.pause_on_user_activity) && (
+          <div className="section-row">
+            <label className="field-label">
+              <span>{t("settings.idleResumeDelay")}</span>
+              <input
+                type="number"
+                className="number-input"
+                min={5}
+                max={600}
+                value={settings.idle_resume_sec ?? DEFAULTS.idle_resume_sec}
+                onChange={(e) =>
+                  setSettings((s) => ({
+                    ...s,
+                    idle_resume_sec: Number(e.target.value) || 5,
+                  }))
+                }
+              />
+              <span className="field-unit">{t("settings.seconds")}</span>
+            </label>
+          </div>
+        )}
+        <div className="section-hint">
+          <InfoIcon className="hint-icon" />
+          <span>{t("settings.smartPauseHint")}</span>
+        </div>
       </div>
     </>
   );

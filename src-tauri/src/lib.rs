@@ -80,6 +80,7 @@ fn scale_icon_for_tray(icon: &Image<'_>) -> Image<'static> {
 #[cfg(any(windows, target_os = "macos"))]
 struct MenuTranslations {
     stay_active: &'static str,
+    paused_user_active: &'static str,
     timer: &'static str,
     timer_10min: &'static str,
     timer_30min: &'static str,
@@ -99,6 +100,7 @@ fn get_menu_translations(lang: &str) -> MenuTranslations {
     match lang {
         "zh" => MenuTranslations {
             stay_active: "保持活跃",
+            paused_user_active: "已暂停（用户操作中）",
             timer: "定时器",
             timer_10min: "10 分钟",
             timer_30min: "30 分钟",
@@ -114,6 +116,7 @@ fn get_menu_translations(lang: &str) -> MenuTranslations {
         },
         _ => MenuTranslations {
             stay_active: "Stay Active",
+            paused_user_active: "Paused (user active)",
             timer: "Timer",
             timer_10min: "10 minutes",
             timer_30min: "30 minutes",
@@ -194,6 +197,18 @@ fn build_tray_menu(app: &tauri::AppHandle) -> Result<tauri::menu::Menu<tauri::Wr
         running,
         None::<&str>,
     )?;
+    let paused = running && automation::is_paused_for_user_activity();
+    let pause_status_i = if paused {
+        Some(MenuItem::with_id(
+            app,
+            "pause_status",
+            t.paused_user_active,
+            false,
+            None::<&str>,
+        )?)
+    } else {
+        None
+    };
     let sep1 = PredefinedMenuItem::separator(app)?;
     let t10 = MenuItem::with_id(app, "timer_600", t.timer_10min, true, None::<&str>)?;
     let t30 = MenuItem::with_id(app, "timer_1800", t.timer_30min, true, None::<&str>)?;
@@ -205,33 +220,32 @@ fn build_tray_menu(app: &tauri::AppHandle) -> Result<tauri::menu::Menu<tauri::Wr
     let sep2 = PredefinedMenuItem::separator(app)?;
     let settings_i = MenuItem::with_id(app, "settings", t.settings, true, None::<&str>)?;
     let quit_i = MenuItem::with_id(app, "quit", t.quit, true, None::<&str>)?;
-    let menu = if active && remaining_secs > 0 {
-        let remaining_i = MenuItem::with_id(app, "timer_cancel", format_remaining(remaining_secs, lang), true, None::<&str>)?;
-        Menu::with_items(
+    let remaining_i = if active && remaining_secs > 0 {
+        Some(MenuItem::with_id(
             app,
-            &[
-                &toggle_i as &dyn IsMenuItem<_>,
-                &sep1,
-                &remaining_i,
-                &timer_submenu,
-                &sep2,
-                &settings_i,
-                &quit_i,
-            ],
-        )?
+            "timer_cancel",
+            format_remaining(remaining_secs, lang),
+            true,
+            None::<&str>,
+        )?)
     } else {
-        Menu::with_items(
-            app,
-            &[
-                &toggle_i as &dyn IsMenuItem<_>,
-                &sep1,
-                &timer_submenu,
-                &sep2,
-                &settings_i,
-                &quit_i,
-            ],
-        )?
+        None
     };
+
+    let mut items: Vec<&dyn IsMenuItem<_>> = vec![&toggle_i];
+    if let Some(ref pause_item) = pause_status_i {
+        items.push(pause_item);
+    }
+    items.push(&sep1);
+    if let Some(ref rem_item) = remaining_i {
+        items.push(rem_item);
+    }
+    items.push(&timer_submenu);
+    items.push(&sep2);
+    items.push(&settings_i);
+    items.push(&quit_i);
+
+    let menu = Menu::with_items(app, &items)?;
     Ok(menu)
 }
 
@@ -412,6 +426,7 @@ pub fn run() {
                         continue;
                     }
                     automation::cancel();
+                    automation::set_paused_for_user_activity(false);
                     let handle = app_guard.state::<commands::LoopHandle>();
                     let join_handle = {
                         let mut h = handle.0.lock().await;

@@ -28,6 +28,10 @@ pub struct Settings {
     pub click_button: String,
     #[serde(default = "default_prevent_sleep")]
     pub prevent_sleep: bool,
+    #[serde(default = "default_pause_on_user_activity")]
+    pub pause_on_user_activity: bool,
+    #[serde(default = "default_idle_resume_sec")]
+    pub idle_resume_sec: u64,
     #[serde(default = "default_language")]
     pub language: String,
     /// Optional movement region; when enabled, overrides range-based movement.
@@ -69,6 +73,12 @@ fn default_click_button() -> String {
 fn default_prevent_sleep() -> bool {
     true
 }
+fn default_pause_on_user_activity() -> bool {
+    true
+}
+fn default_idle_resume_sec() -> u64 {
+    60
+}
 fn default_language() -> String {
     "en".to_string()
 }
@@ -85,6 +95,8 @@ impl Default for Settings {
             simulate_click: true,
             click_button: "left".to_string(),
             prevent_sleep: true,
+            pause_on_user_activity: true,
+            idle_resume_sec: 60,
             language: "en".to_string(),
             movement_region: MovementRegion::default(),
         }
@@ -92,15 +104,12 @@ impl Default for Settings {
 }
 
 const INTERVAL_CAP_SEC: u64 = 600;
+const IDLE_RESUME_MIN_SEC: u64 = 5;
+const IDLE_RESUME_MAX_SEC: u64 = 600;
 
 /// Validate and clamp to allowed ranges per data-model.
 pub fn validate(s: &mut Settings) {
-    if s.interval_min_sec == 0 {
-        s.interval_min_sec = 1;
-    }
-    if s.interval_min_sec > INTERVAL_CAP_SEC {
-        s.interval_min_sec = INTERVAL_CAP_SEC;
-    }
+    s.interval_min_sec = s.interval_min_sec.clamp(1, INTERVAL_CAP_SEC);
     if s.interval_max_sec < s.interval_min_sec {
         s.interval_max_sec = s.interval_min_sec;
     }
@@ -117,6 +126,10 @@ pub fn validate(s: &mut Settings) {
     if s.click_button != "left" && s.click_button != "right" {
         s.click_button = default_click_button();
     }
+
+    s.idle_resume_sec = s
+        .idle_resume_sec
+        .clamp(IDLE_RESUME_MIN_SEC, IDLE_RESUME_MAX_SEC);
 
     if !MOVEMENT_REGION_FEATURE_ENABLED {
         s.movement_region = MovementRegion::default();
@@ -199,4 +212,45 @@ pub fn save(s: &Settings) -> Result<(), String> {
     let contents = serde_json::to_string_pretty(s).map_err(|e| e.to_string())?;
     fs::write(&path, contents).map_err(|e| e.to_string())?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_enable_smart_pause_with_60s_idle_resume() {
+        let s = Settings::default();
+        assert!(s.pause_on_user_activity);
+        assert_eq!(s.idle_resume_sec, 60);
+    }
+
+    #[test]
+    fn deserialize_legacy_json_uses_smart_pause_defaults() {
+        let legacy_json = r#"{
+            "interval_min_sec": 30,
+            "interval_max_sec": 60
+        }"#;
+        let s: Settings = serde_json::from_str(legacy_json).expect("legacy JSON should deserialize");
+        assert!(s.pause_on_user_activity);
+        assert_eq!(s.idle_resume_sec, 60);
+    }
+
+    #[test]
+    fn validate_clamps_idle_resume_sec_to_allowed_range() {
+        let mut s = Settings {
+            idle_resume_sec: 0,
+            ..Settings::default()
+        };
+        validate(&mut s);
+        assert_eq!(s.idle_resume_sec, IDLE_RESUME_MIN_SEC);
+
+        s.idle_resume_sec = 9999;
+        validate(&mut s);
+        assert_eq!(s.idle_resume_sec, IDLE_RESUME_MAX_SEC);
+
+        s.idle_resume_sec = 45;
+        validate(&mut s);
+        assert_eq!(s.idle_resume_sec, 45);
+    }
 }
