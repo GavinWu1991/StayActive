@@ -1,27 +1,52 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useI18n } from "./i18n";
 
+function getDefaultTargetTime() {
+  const target = new Date(Date.now() + 30 * 60 * 1000);
+  return {
+    hour: target.getHours(),
+    minute: target.getMinutes(),
+  };
+}
+
 export function TimerPickerPage() {
   const { t } = useI18n();
-  const now = new Date();
-  const [hour, setHour] = useState(now.getHours());
-  const [minute, setMinute] = useState(now.getMinutes());
+  const initial = getDefaultTargetTime();
+  const [hour, setHour] = useState(initial.hour);
+  const [minute, setMinute] = useState(initial.minute);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const unlisten = listen("timer_picker_opened", () => {
+      const next = getDefaultTargetTime();
+      setHour(next.hour);
+      setMinute(next.minute);
+      setError(null);
+    });
+    return () => {
+      unlisten.then((u) => u());
+    };
+  }, []);
 
   async function handleOk() {
     setError(null);
     try {
       await invoke("set_timer_custom", { hour, minute });
-      getCurrentWindow().close();
+      await getCurrentWindow().close();
     } catch (e) {
       setError(String(e));
     }
   }
 
-  function handleCancel() {
-    getCurrentWindow().close();
+  async function handleCancel() {
+    try {
+      await getCurrentWindow().close();
+    } catch (e) {
+      console.error("Failed to close timer picker:", e);
+    }
   }
 
   return (
@@ -36,7 +61,10 @@ export function TimerPickerPage() {
             min={0}
             max={23}
             value={hour}
-            onChange={(e) => setHour(Number(e.target.value) || 0)}
+            onChange={(e) => {
+              const val = Math.max(0, Math.min(23, Number(e.target.value) || 0));
+              setHour(val);
+            }}
           />
           <span className="field-unit">:</span>
           <label>{t("timer.minute")}</label>
@@ -46,7 +74,10 @@ export function TimerPickerPage() {
             min={0}
             max={59}
             value={minute}
-            onChange={(e) => setMinute(Number(e.target.value) || 0)}
+            onChange={(e) => {
+              const val = Math.max(0, Math.min(59, Number(e.target.value) || 0));
+              setMinute(val);
+            }}
           />
         </div>
         {error && (

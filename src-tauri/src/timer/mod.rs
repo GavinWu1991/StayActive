@@ -9,6 +9,11 @@ static MODE: AtomicU64 = AtomicU64::new(0);
 /// For preset: original duration_secs (600, 1800, ...)
 static DURATION_SECS: AtomicU64 = AtomicU64::new(0);
 static CANCELLED: AtomicBool = AtomicBool::new(false);
+static GENERATION: AtomicU64 = AtomicU64::new(0);
+
+pub fn current_generation() -> u64 {
+    GENERATION.load(Ordering::SeqCst)
+}
 
 pub fn set_cancelled(c: bool) {
     CANCELLED.store(c, Ordering::SeqCst);
@@ -19,11 +24,12 @@ pub fn is_cancelled() -> bool {
 }
 
 /// Set end time (unix timestamp seconds). mode: 1 = preset, 2 = custom. duration_secs for preset.
-pub fn set_end(secs: u64, mode: u64, duration_secs: u64) {
+pub fn set_end(secs: u64, mode: u64, duration_secs: u64) -> u64 {
     END_TIMESTAMP_SEC.store(secs, Ordering::SeqCst);
     MODE.store(mode, Ordering::SeqCst);
     DURATION_SECS.store(duration_secs, Ordering::SeqCst);
     CANCELLED.store(false, Ordering::SeqCst);
+    GENERATION.fetch_add(1, Ordering::SeqCst) + 1
 }
 
 /// Clear timer (cancel or after expiry).
@@ -32,6 +38,7 @@ pub fn clear() {
     MODE.store(0, Ordering::SeqCst);
     DURATION_SECS.store(0, Ordering::SeqCst);
     CANCELLED.store(false, Ordering::SeqCst);
+    GENERATION.fetch_add(1, Ordering::SeqCst);
 }
 
 /// Returns (active, remaining_secs, mode, duration_secs). remaining_secs is 0 if inactive or expired.
@@ -131,5 +138,21 @@ mod tests {
         set_end(past, 1, 1);
         assert!(is_expired());
         clear();
+    }
+
+    #[test]
+    fn set_end_and_clear_advance_generation() {
+        let _guard = test_lock();
+        clear();
+        let g0 = current_generation();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let g1 = set_end(now + 60, 1, 60);
+        assert!(g1 > g0);
+        assert_eq!(current_generation(), g1);
+        clear();
+        assert!(current_generation() > g1);
     }
 }

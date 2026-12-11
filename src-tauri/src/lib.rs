@@ -133,13 +133,20 @@ fn get_menu_translations(lang: &str) -> MenuTranslations {
     }
 }
 
-/// Formats remaining seconds as "M:SS remaining" for menu label.
+/// Formats remaining seconds as "H:MM:SS remaining" (when >= 1h) or "M:SS remaining" for menu label.
 #[cfg(any(windows, target_os = "macos"))]
 fn format_remaining(secs: u64, lang: &str) -> String {
-    let m = secs / 60;
-    let s = secs % 60;
     let t = get_menu_translations(lang);
-    format!("{}:{:02} {}", m, s, t.remaining)
+    if secs >= 3600 {
+        let h = secs / 3600;
+        let m = (secs % 3600) / 60;
+        let s = secs % 60;
+        format!("{}:{:02}:{:02} {}", h, m, s, t.remaining)
+    } else {
+        let m = secs / 60;
+        let s = secs % 60;
+        format!("{}:{:02} {}", m, s, t.remaining)
+    }
 }
 
 /// Writes a line to the debug log file (debug build only). Path: ~/Library/Logs/StayActive/debug.log
@@ -333,6 +340,7 @@ pub fn run() {
                             }
                             "timer_custom" => {
                                 if let Some(win) = app.get_webview_window("timer-picker") {
+                                    let _ = win.emit("timer_picker_opened", ());
                                     let _ = win.show();
                                     let _ = win.set_focus();
                                 } else {
@@ -458,4 +466,17 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(all(test, any(windows, target_os = "macos")))]
+mod tests {
+    use super::format_remaining;
+
+    #[test]
+    fn format_remaining_displays_minutes_and_hours() {
+        assert_eq!(format_remaining(45, "en"), "0:45 remaining");
+        assert_eq!(format_remaining(605, "en"), "10:05 remaining");
+        assert_eq!(format_remaining(3661, "en"), "1:01:01 remaining");
+        assert_eq!(format_remaining(3661, "zh"), "1:01:01 剩余");
+    }
 }
