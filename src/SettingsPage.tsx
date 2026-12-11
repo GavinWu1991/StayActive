@@ -127,20 +127,9 @@ const StayActiveBrandMark = () => (
       </linearGradient>
     </defs>
     <rect x="2" y="2" width="24" height="24" rx="6.5" fill="url(#sa-brand-bg)" stroke="rgba(15,23,42,0.16)" strokeWidth="1.35" />
+    <circle cx="14" cy="14" r="3.4" stroke="rgba(15,23,42,0.88)" strokeWidth="1.45" />
     <path
-      d="M7.6 12.8H17.6V18C17.6 19.77 16.17 21.2 14.4 21.2H10.8C9.03 21.2 7.6 19.77 7.6 18V12.8Z"
-      stroke="rgba(15,23,42,0.88)"
-      strokeWidth="1.35"
-      strokeLinejoin="round"
-    />
-    <path
-      d="M17.6 14.3H19C20.16 14.3 21.1 15.24 21.1 16.4C21.1 17.56 20.16 18.5 19 18.5H17.6"
-      stroke="rgba(15,23,42,0.88)"
-      strokeWidth="1.35"
-      strokeLinecap="round"
-    />
-    <path
-      d="M9.6 7.2V10.2M12.6 6.2V10.2M15.6 7.2V10.2"
+      d="M14 6.2V8.4M14 19.6V21.8M6.2 14H8.4M19.6 14H21.8M8.48 8.48L10.04 10.04M17.96 17.96L19.52 19.52M19.52 8.48L17.96 10.04M10.04 17.96L8.48 19.52"
       stroke="#3B6CF6"
       strokeWidth="1.45"
       strokeLinecap="round"

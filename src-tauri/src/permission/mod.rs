@@ -20,8 +20,8 @@ fn ax_is_trusted_with_options(options: *const std::ffi::c_void) -> bool {
     unsafe {
         let name = std::ffi::CString::new("AXIsProcessTrustedWithOptions").unwrap();
         let lib = libc::dlopen(
-            b"/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices\0"
-                .as_ptr() as *const _,
+            c"/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices"
+                .as_ptr(),
             libc::RTLD_NOW,
         );
         if lib.is_null() {

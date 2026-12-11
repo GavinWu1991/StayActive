@@ -303,14 +303,14 @@ fn would_move_into_menu_bar(_dx: i32, dy: i32) -> bool {
 fn main_display_top_y() -> Option<i32> {
     unsafe {
         let lib = libc::dlopen(
-            b"/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics\0".as_ptr() as *const _,
+            c"/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics".as_ptr(),
             libc::RTLD_NOW,
         );
         if lib.is_null() {
             return None;
         }
-        let main_display = libc::dlsym(lib, b"CGMainDisplayID\0".as_ptr() as *const _);
-        let bounds_fn = libc::dlsym(lib, b"CGDisplayBounds\0".as_ptr() as *const _);
+        let main_display = libc::dlsym(lib, c"CGMainDisplayID".as_ptr());
+        let bounds_fn = libc::dlsym(lib, c"CGDisplayBounds".as_ptr());
         if main_display.is_null() || bounds_fn.is_null() {
             libc::dlclose(lib);
             return None;
@@ -353,7 +353,7 @@ fn seconds_since_last_user_input() -> f64 {
     static FN_PTR: OnceLock<Option<CGEventSourceSecondsFn>> = OnceLock::new();
     let func = FN_PTR.get_or_init(|| unsafe {
         let lib = libc::dlopen(
-            b"/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics\0".as_ptr() as *const _,
+            c"/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics".as_ptr(),
             libc::RTLD_NOW,
         );
         if lib.is_null() {
@@ -361,7 +361,7 @@ fn seconds_since_last_user_input() -> f64 {
         }
         let sym = libc::dlsym(
             lib,
-            b"CGEventSourceSecondsSinceLastEventType\0".as_ptr() as *const _,
+            c"CGEventSourceSecondsSinceLastEventType".as_ptr(),
         );
         if sym.is_null() {
             libc::dlclose(lib);

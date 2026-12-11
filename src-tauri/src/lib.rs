@@ -419,10 +419,11 @@ pub(crate) fn update_tray_icon(app: &tauri::AppHandle) {
     dev_log!("update_tray_icon: state={:?}", state);
     if let Some(tray) = app.try_state::<TrayIcon<tauri::Wry>>() {
         let icon = icon_for_state(state);
+        #[cfg(target_os = "macos")]
+        let _ = tray.set_icon_templated(Some(icon));
+        #[cfg(not(target_os = "macos"))]
         let _ = tray.set_icon(Some(icon));
         let _ = tray.set_tooltip(Some(tooltip_for_state(state, lang.as_str())));
-        #[cfg(target_os = "macos")]
-        let _ = tray.set_icon_as_template(true);
     }
 }
 
@@ -535,7 +536,7 @@ pub fn run() {
                     })
                     .build(app)?;
                 #[cfg(target_os = "macos")]
-                let _ = tray.set_icon_as_template(true);
+                let _ = tray.set_icon_templated(Some(icon_for_state(initial_state)));
                 app.manage(tray);
 
                 let s = settings::load();
