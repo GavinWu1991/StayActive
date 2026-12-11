@@ -23,7 +23,12 @@ use tokio::sync::Mutex;
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
 #[cfg(any(windows, target_os = "macos"))]
+pub(crate) struct RemainingMenuItem(pub std::sync::Mutex<Option<MenuItem<tauri::Wry>>>);
+
+#[cfg(any(windows, target_os = "macos"))]
 const TRAY_ICON_ON: Image<'_> = tauri::include_image!("icons/tray-on.png");
+#[cfg(any(windows, target_os = "macos"))]
+const TRAY_ICON_PAUSED: Image<'_> = tauri::include_image!("icons/tray-paused.png");
 #[cfg(any(windows, target_os = "macos"))]
 const TRAY_ICON_OFF: Image<'_> = tauri::include_image!("icons/tray-off.png");
 
@@ -38,6 +43,9 @@ fn scale_icon_for_tray(icon: &Image<'_>) -> Image<'static> {
     let w = icon.width();
     let h = icon.height();
     let rgba = icon.rgba();
+    if w == TRAY_ICON_SIZE && h == TRAY_ICON_SIZE {
+        return Image::new_owned(rgba.to_vec(), w, h);
+    }
     let img = match RgbaImage::from_raw(w, h, rgba.to_vec()) {
         Some(i) => i,
         None => return Image::new_owned(rgba.to_vec(), w, h),
@@ -80,6 +88,7 @@ fn scale_icon_for_tray(icon: &Image<'_>) -> Image<'static> {
 #[cfg(any(windows, target_os = "macos"))]
 struct MenuTranslations {
     stay_active: &'static str,
+    paused_user_active: &'static str,
     timer: &'static str,
     timer_10min: &'static str,
     timer_30min: &'static str,
@@ -92,6 +101,9 @@ struct MenuTranslations {
     remaining: &'static str,
     cancel_countdown_title: &'static str,
     cancel_countdown_message: &'static str,
+    tooltip_off: &'static str,
+    tooltip_paused: &'static str,
+    tooltip_active: &'static str,
 }
 
 #[cfg(any(windows, target_os = "macos"))]
@@ -99,6 +111,7 @@ fn get_menu_translations(lang: &str) -> MenuTranslations {
     match lang {
         "zh" => MenuTranslations {
             stay_active: "保持活跃",
+            paused_user_active: "已暂停（用户操作中）",
             timer: "定时器",
             timer_10min: "10 分钟",
             timer_30min: "30 分钟",
@@ -111,9 +124,13 @@ fn get_menu_translations(lang: &str) -> MenuTranslations {
             remaining: "剩余",
             cancel_countdown_title: "取消倒计时？",
             cancel_countdown_message: "停止自动停止定时器，保持 Stay Active 运行直到手动关闭。",
+            tooltip_off: "StayActive：未启用",
+            tooltip_paused: "StayActive：已暂停（用户操作中）",
+            tooltip_active: "StayActive：运行中",
         },
         _ => MenuTranslations {
             stay_active: "Stay Active",
+            paused_user_active: "Paused (user active)",
             timer: "Timer",
             timer_10min: "10 minutes",
             timer_30min: "30 minutes",
@@ -126,17 +143,27 @@ fn get_menu_translations(lang: &str) -> MenuTranslations {
             remaining: "remaining",
             cancel_countdown_title: "Cancel countdown?",
             cancel_countdown_message: "Stop the auto-stop timer and keep Stay Active running until you turn it off.",
+            tooltip_off: "StayActive: Off",
+            tooltip_paused: "StayActive: Paused (user active)",
+            tooltip_active: "StayActive: Active",
         },
     }
 }
 
-/// Formats remaining seconds as "M:SS remaining" for menu label.
+/// Formats remaining seconds as "H:MM:SS remaining" (when >= 1h) or "M:SS remaining" for menu label.
 #[cfg(any(windows, target_os = "macos"))]
 fn format_remaining(secs: u64, lang: &str) -> String {
-    let m = secs / 60;
-    let s = secs % 60;
     let t = get_menu_translations(lang);
-    format!("{}:{:02} {}", m, s, t.remaining)
+    if secs >= 3600 {
+        let h = secs / 3600;
+        let m = (secs % 3600) / 60;
+        let s = secs % 60;
+        format!("{}:{:02}:{:02} {}", h, m, s, t.remaining)
+    } else {
+        let m = secs / 60;
+        let s = secs % 60;
+        format!("{}:{:02} {}", m, s, t.remaining)
+    }
 }
 
 /// Writes a line to the debug log file (debug build only). Path: ~/Library/Logs/StayActive/debug.log
@@ -186,14 +213,34 @@ fn build_tray_menu(app: &tauri::AppHandle) -> Result<tauri::menu::Menu<tauri::Wr
     let lang = s.language.as_str();
     let t = get_menu_translations(lang);
     dev_log!("build_tray_menu: is_running={} timer_active={} remaining_secs={} lang={}", running, active, remaining_secs, lang);
+    let accel = if s.toggle_shortcut.is_empty() {
+        None
+    } else {
+        Some(s.toggle_shortcut.as_str())
+    };
     let toggle_i = CheckMenuItem::with_id(
         app,
         "toggle",
         t.stay_active,
         true,
         running,
-        None::<&str>,
-    )?;
+        accel,
+    )
+    .or_else(|_| {
+        CheckMenuItem::with_id(app, "toggle", t.stay_active, true, running, None::<&str>)
+    })?;
+    let paused = running && automation::is_paused_for_user_activity();
+    let pause_status_i = if paused {
+        Some(MenuItem::with_id(
+            app,
+            "pause_status",
+            t.paused_user_active,
+            false,
+            None::<&str>,
+        )?)
+    } else {
+        None
+    };
     let sep1 = PredefinedMenuItem::separator(app)?;
     let t10 = MenuItem::with_id(app, "timer_600", t.timer_10min, true, None::<&str>)?;
     let t30 = MenuItem::with_id(app, "timer_1800", t.timer_30min, true, None::<&str>)?;
@@ -205,33 +252,38 @@ fn build_tray_menu(app: &tauri::AppHandle) -> Result<tauri::menu::Menu<tauri::Wr
     let sep2 = PredefinedMenuItem::separator(app)?;
     let settings_i = MenuItem::with_id(app, "settings", t.settings, true, None::<&str>)?;
     let quit_i = MenuItem::with_id(app, "quit", t.quit, true, None::<&str>)?;
-    let menu = if active && remaining_secs > 0 {
-        let remaining_i = MenuItem::with_id(app, "timer_cancel", format_remaining(remaining_secs, lang), true, None::<&str>)?;
-        Menu::with_items(
+    let remaining_i = if active && remaining_secs > 0 {
+        Some(MenuItem::with_id(
             app,
-            &[
-                &toggle_i as &dyn IsMenuItem<_>,
-                &sep1,
-                &remaining_i,
-                &timer_submenu,
-                &sep2,
-                &settings_i,
-                &quit_i,
-            ],
-        )?
+            "timer_cancel",
+            format_remaining(remaining_secs, lang),
+            true,
+            None::<&str>,
+        )?)
     } else {
-        Menu::with_items(
-            app,
-            &[
-                &toggle_i as &dyn IsMenuItem<_>,
-                &sep1,
-                &timer_submenu,
-                &sep2,
-                &settings_i,
-                &quit_i,
-            ],
-        )?
+        None
     };
+
+    if let Some(state) = app.try_state::<RemainingMenuItem>() {
+        if let Ok(mut guard) = state.0.lock() {
+            *guard = remaining_i.clone();
+        }
+    }
+
+    let mut items: Vec<&dyn IsMenuItem<_>> = vec![&toggle_i];
+    if let Some(ref pause_item) = pause_status_i {
+        items.push(pause_item);
+    }
+    items.push(&sep1);
+    if let Some(ref rem_item) = remaining_i {
+        items.push(rem_item);
+    }
+    items.push(&timer_submenu);
+    items.push(&sep2);
+    items.push(&settings_i);
+    items.push(&quit_i);
+
+    let menu = Menu::with_items(app, &items)?;
     Ok(menu)
 }
 
@@ -246,20 +298,157 @@ pub(crate) fn refresh_tray_menu(app: &tauri::AppHandle) {
     }
 }
 
-/// Updates the tray icon to match stay-active state. Call after start/stop or timer_ended.
+/// Updates only the remaining-time menu item's text in place so open menus do not auto-close.
+#[cfg(any(windows, target_os = "macos"))]
+pub(crate) fn update_timer_menu_text(app: &tauri::AppHandle, remaining_secs: u64) {
+    let lang = settings::load().language;
+    let text = format_remaining(remaining_secs, lang.as_str());
+    if let Some(state) = app.try_state::<RemainingMenuItem>() {
+        if let Ok(guard) = state.0.lock() {
+            if let Some(ref item) = *guard {
+                let _ = item.set_text(text);
+            }
+        }
+    }
+}
+
+/// Toggles Stay Active on/off and syncs tray icon & menu.
+#[cfg(any(windows, target_os = "macos"))]
+pub(crate) async fn toggle_stay_active_internal(app: tauri::AppHandle) {
+    let handle = app.state::<commands::LoopHandle>();
+    let running = automation::is_running();
+    if running {
+        let _ = commands::stop_stay_active(app.clone(), handle).await;
+    } else {
+        let _ = app.emit(
+            "stay_active_state_changed",
+            serde_json::json!({ "active": true }),
+        );
+        if let Err(e) = commands::start_stay_active(app.clone(), handle).await {
+            eprintln!("start_stay_active: {}", e);
+        }
+    }
+    update_tray_icon(&app);
+    refresh_tray_menu(&app);
+}
+
+/// Registers (or clears) the global toggle shortcut.
+#[cfg(any(windows, target_os = "macos"))]
+pub(crate) fn apply_toggle_shortcut(
+    app: &tauri::AppHandle,
+    shortcut_str: &str,
+) -> Result<(), String> {
+    use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+    let gs = app.global_shortcut();
+    gs.unregister_all().map_err(|e| e.to_string())?;
+    let trimmed = shortcut_str.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    gs.on_shortcut(trimmed, |app_handle, _shortcut, event| {
+        if event.state() == ShortcutState::Pressed {
+            let app_clone = app_handle.clone();
+            tauri::async_runtime::spawn(async move {
+                toggle_stay_active_internal(app_clone).await;
+            });
+        }
+    })
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+pub(crate) fn apply_toggle_shortcut(
+    _app: &tauri::AppHandle,
+    _shortcut_str: &str,
+) -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TrayIconState {
+    Off,
+    Paused,
+    Active,
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+pub(crate) fn tray_icon_state(running: bool, paused: bool) -> TrayIconState {
+    if !running {
+        TrayIconState::Off
+    } else if paused {
+        TrayIconState::Paused
+    } else {
+        TrayIconState::Active
+    }
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn current_tray_icon_state() -> TrayIconState {
+    tray_icon_state(
+        automation::is_running(),
+        automation::is_paused_for_user_activity(),
+    )
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn icon_for_state(state: TrayIconState) -> Image<'static> {
+    match state {
+        TrayIconState::Off => scale_icon_for_tray(&TRAY_ICON_OFF),
+        TrayIconState::Paused => scale_icon_for_tray(&TRAY_ICON_PAUSED),
+        TrayIconState::Active => scale_icon_for_tray(&TRAY_ICON_ON),
+    }
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn tooltip_for_state(state: TrayIconState, lang: &str) -> &'static str {
+    let t = get_menu_translations(lang);
+    match state {
+        TrayIconState::Off => t.tooltip_off,
+        TrayIconState::Paused => t.tooltip_paused,
+        TrayIconState::Active => t.tooltip_active,
+    }
+}
+
+/// Synchronizes macOS Dock visibility: shows Dock icon only when at least one window is visible and not minimized.
+#[cfg(target_os = "macos")]
+fn sync_dock_visibility(app: &tauri::AppHandle) {
+    let has_visible_window = app.webview_windows().values().any(|w| {
+        w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false)
+    });
+    let policy = if has_visible_window {
+        tauri::ActivationPolicy::Regular
+    } else {
+        tauri::ActivationPolicy::Accessory
+    };
+    let _ = app.set_activation_policy(policy);
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn show_and_focus_window(app: &tauri::AppHandle, win: &tauri::WebviewWindow) {
+    let _ = win.unminimize();
+    let _ = win.show();
+    let _ = win.set_focus();
+    #[cfg(target_os = "macos")]
+    sync_dock_visibility(app);
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+}
+
+/// Updates the tray icon and tooltip to match stay-active & smart-pause state.
 #[cfg(any(windows, target_os = "macos"))]
 pub(crate) fn update_tray_icon(app: &tauri::AppHandle) {
-    let running = automation::is_running();
-    dev_log!("update_tray_icon: is_running={}", running);
+    let state = current_tray_icon_state();
+    let lang = settings::load().language;
+    dev_log!("update_tray_icon: state={:?}", state);
     if let Some(tray) = app.try_state::<TrayIcon<tauri::Wry>>() {
-        let icon = if running {
-            scale_icon_for_tray(&TRAY_ICON_ON)
-        } else {
-            scale_icon_for_tray(&TRAY_ICON_OFF)
-        };
-        let _ = tray.set_icon(Some(icon));
+        let icon = icon_for_state(state);
         #[cfg(target_os = "macos")]
-        let _ = tray.set_icon_as_template(true);
+        let _ = tray.set_icon_templated(Some(icon));
+        #[cfg(not(target_os = "macos"))]
+        let _ = tray.set_icon(Some(icon));
+        let _ = tray.set_tooltip(Some(tooltip_for_state(state, lang.as_str())));
     }
 }
 
@@ -268,6 +457,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(commands::LoopHandle(Arc::new(Mutex::new(None::<std::thread::JoinHandle<()>>))))
         .invoke_handler(tauri::generate_handler![
             commands::check_accessibility_permission,
@@ -287,45 +477,40 @@ pub fn run() {
             commands::stop_stay_active,
         ])
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+
             #[cfg(any(windows, target_os = "macos"))]
             {
+                app.manage(RemainingMenuItem(std::sync::Mutex::new(None)));
                 let menu = build_tray_menu(app.handle())?;
-                let initial_icon = if automation::is_running() {
-                    scale_icon_for_tray(&TRAY_ICON_ON)
-                } else {
-                    scale_icon_for_tray(&TRAY_ICON_OFF)
-                };
+                let initial_state = current_tray_icon_state();
+                let initial_icon = icon_for_state(initial_state);
+                let initial_lang = settings::load().language;
                 let tray = TrayIconBuilder::new()
                     .icon(initial_icon)
+                    .tooltip(tooltip_for_state(initial_state, initial_lang.as_str()))
                     .menu(&menu)
                     .on_menu_event(move |app, event| {
                         dev_log!("menu_event: id={}", event.id.as_ref());
                         match event.id.as_ref() {
                             "toggle" => {
                                 tauri::async_runtime::block_on(async {
-                                    let handle = app.state::<commands::LoopHandle>();
-                                    let running = automation::is_running();
-                                    if running {
-                                        let _ = commands::stop_stay_active(app.clone(), handle).await;
-                                    } else {
-                                        let _ = app.emit("stay_active_state_changed", serde_json::json!({ "active": true }));
-                                        if let Err(e) = commands::start_stay_active(app.clone(), handle).await {
-                                            eprintln!("start_stay_active: {}", e);
-                                        }
-                                    }
-                                    update_tray_icon(app);
-                                    refresh_tray_menu(app);
+                                    toggle_stay_active_internal(app.clone()).await;
                                 });
                             }
                             "timer_custom" => {
                                 if let Some(win) = app.get_webview_window("timer-picker") {
-                                    let _ = win.show();
-                                    let _ = win.set_focus();
-                                } else {
-                                    let _ = WebviewWindowBuilder::new(app, "timer-picker", WebviewUrl::App("index.html".into()))
-                                        .title("Set auto-stop time")
-                                        .inner_size(320.0, 160.0)
-                                        .build();
+                                    let _ = win.emit("timer_picker_opened", ());
+                                    show_and_focus_window(app, &win);
+                                } else if WebviewWindowBuilder::new(app, "timer-picker", WebviewUrl::App("index.html".into()))
+                                    .title("Set auto-stop time")
+                                    .inner_size(320.0, 160.0)
+                                    .build()
+                                    .is_ok()
+                                {
+                                    #[cfg(target_os = "macos")]
+                                    sync_dock_visibility(app);
                                 }
                             }
                             "timer_600" | "timer_1800" | "timer_3600" | "timer_7200" | "timer_10800" => {
@@ -360,13 +545,15 @@ pub fn run() {
                             }
                             "settings" => {
                                 if let Some(win) = app.get_webview_window("settings") {
-                                    let _ = win.show();
-                                    let _ = win.set_focus();
-                                } else {
-                                    let _ = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("index.html".into()))
-                                        .title("StayActive Settings")
-                                        .inner_size(520.0, 650.0)
-                                        .build();
+                                    show_and_focus_window(app, &win);
+                                } else if WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("index.html".into()))
+                                    .title("StayActive Settings")
+                                    .inner_size(520.0, 650.0)
+                                    .build()
+                                    .is_ok()
+                                {
+                                    #[cfg(target_os = "macos")]
+                                    sync_dock_visibility(app);
                                 }
                             }
                             "quit" => {
@@ -381,8 +568,17 @@ pub fn run() {
                     })
                     .build(app)?;
                 #[cfg(target_os = "macos")]
-                let _ = tray.set_icon_as_template(true);
+                let _ = tray.set_icon_templated(Some(icon_for_state(initial_state)));
                 app.manage(tray);
+
+                let s = settings::load();
+                if let Err(e) = apply_toggle_shortcut(app.handle(), &s.toggle_shortcut) {
+                    dev_log!(
+                        "Failed to register toggle shortcut '{}': {}",
+                        s.toggle_shortcut,
+                        e
+                    );
+                }
             }
 
             if !permission::check_accessibility_permission() {
@@ -412,6 +608,7 @@ pub fn run() {
                         continue;
                     }
                     automation::cancel();
+                    automation::set_paused_for_user_activity(false);
                     let handle = app_guard.state::<commands::LoopHandle>();
                     let join_handle = {
                         let mut h = handle.0.lock().await;
@@ -434,13 +631,61 @@ pub fn run() {
 
             Ok(())
         })
-        .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { .. } = event {
-                if window.label() == "main" {
-                    window.hide().unwrap();
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::CloseRequested { api, .. } => {
+                if matches!(window.label(), "main" | "settings") {
+                    api.prevent_close();
+                    let _ = window.hide();
+                    #[cfg(target_os = "macos")]
+                    sync_dock_visibility(window.app_handle());
                 }
             }
+            tauri::WindowEvent::Destroyed => {
+                #[cfg(target_os = "macos")]
+                sync_dock_visibility(window.app_handle());
+            }
+            tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Focused(false)
+                if {
+                    #[cfg(target_os = "macos")]
+                    {
+                        window.is_minimized().unwrap_or(false)
+                    }
+                    #[cfg(not(target_os = "macos"))]
+                    {
+                        false
+                    }
+                } =>
+            {
+                #[cfg(target_os = "macos")]
+                {
+                    let _ = window.unminimize();
+                    let _ = window.hide();
+                    sync_dock_visibility(window.app_handle());
+                }
+            }
+            _ => {}
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(all(test, any(windows, target_os = "macos")))]
+mod tests {
+    use super::{format_remaining, tray_icon_state, TrayIconState};
+
+    #[test]
+    fn format_remaining_displays_minutes_and_hours() {
+        assert_eq!(format_remaining(45, "en"), "0:45 remaining");
+        assert_eq!(format_remaining(605, "en"), "10:05 remaining");
+        assert_eq!(format_remaining(3661, "en"), "1:01:01 remaining");
+        assert_eq!(format_remaining(3661, "zh"), "1:01:01 剩余");
+    }
+
+    #[test]
+    fn tray_icon_state_maps_off_paused_and_active() {
+        assert_eq!(tray_icon_state(false, false), TrayIconState::Off);
+        assert_eq!(tray_icon_state(false, true), TrayIconState::Off);
+        assert_eq!(tray_icon_state(true, true), TrayIconState::Paused);
+        assert_eq!(tray_icon_state(true, false), TrayIconState::Active);
+    }
 }

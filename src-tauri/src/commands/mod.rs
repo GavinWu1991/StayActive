@@ -72,24 +72,40 @@ pub async fn start_stay_active(app: AppHandle, handle: State<'_, LoopHandle>) ->
     }
     automation::set_running(true);
     automation::clear_cancelled();
+    automation::set_paused_for_user_activity(false);
     dev_log!("start_stay_active set_running(true), spawning loop");
     let s = settings::load();
+    let app_cb = app.clone();
+    let config = automation::AutomationConfig {
+        interval_min_sec: s.interval_min_sec,
+        interval_max_sec: s.interval_max_sec,
+        random_interval: s.random_interval,
+        move_pixels_min: s.move_pixels_min,
+        move_pixels_max: s.move_pixels_max,
+        simulate_move: s.simulate_move,
+        simulate_click: s.simulate_click,
+        click_button: s.click_button,
+        prevent_sleep: s.prevent_sleep,
+        pause_on_user_activity: s.pause_on_user_activity,
+        idle_resume_sec: s.idle_resume_sec,
+    };
     let join = std::thread::spawn(move || {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            automation::run_loop_blocking(
-                s.interval_min_sec,
-                s.interval_max_sec,
-                s.random_interval,
-                s.move_pixels_min,
-                s.move_pixels_max,
-                s.simulate_move,
-                s.simulate_click,
-                s.click_button,
-                s.prevent_sleep,
-            );
+            automation::run_loop_blocking(config, move |paused| {
+                let _ = app_cb.emit(
+                    "stay_active_pause_changed",
+                    serde_json::json!({ "paused": paused }),
+                );
+                #[cfg(any(windows, target_os = "macos"))]
+                {
+                    crate::update_tray_icon(&app_cb);
+                    crate::refresh_tray_menu(&app_cb);
+                }
+            });
         }));
         if let Err(e) = result {
             dev_log!("automation thread panic: {:?}", e);
+            automation::set_paused_for_user_activity(false);
             automation::set_running(false);
         }
     });
@@ -105,6 +121,7 @@ pub async fn stop_stay_active(app: AppHandle, handle: State<'_, LoopHandle>) -> 
     dev_log!("stop_stay_active enter, is_running={}", automation::is_running());
     automation::cancel();
     timer::clear();
+    automation::set_paused_for_user_activity(false);
     automation::set_running(false);
     let _ = app.emit("stay_active_state_changed", serde_json::json!({ "active": false }));
     // Join automation thread in background so this command can return immediately.
@@ -131,12 +148,17 @@ pub async fn set_settings(
 ) -> Result<(), String> {
     let mut s = s;
     settings::validate(&mut s);
-    #[cfg(any(windows, target_os = "macos"))]
-    let old_lang = settings::load().language.clone();
+    let old = settings::load();
+    if s.toggle_shortcut != old.toggle_shortcut {
+        if let Err(e) = crate::apply_toggle_shortcut(&app, &s.toggle_shortcut) {
+            let _ = crate::apply_toggle_shortcut(&app, &old.toggle_shortcut);
+            return Err(format!("Failed to register shortcut: {}", e));
+        }
+    }
     settings::save(&s)?;
-    // If language changed, refresh menu
+    // If language or shortcut changed, refresh menu
     #[cfg(any(windows, target_os = "macos"))]
-    if s.language != old_lang {
+    if s.language != old.language || s.toggle_shortcut != old.toggle_shortcut {
         crate::refresh_tray_menu(&app);
     }
     // If stay-active is on, restart loop so new settings apply immediately.
@@ -279,6 +301,56 @@ pub fn get_timer_state() -> Result<TimerState, String> {
     })
 }
 
+fn spawn_timer_task(app: AppHandle, gen: u64) {
+    tauri::async_runtime::spawn(async move {
+        // Refresh right away so menu shows countdown immediately.
+        #[cfg(any(windows, target_os = "macos"))]
+        crate::refresh_tray_menu(&app);
+
+        loop {
+            if timer::current_generation() != gen || timer::is_cancelled() {
+                dev_log!("timer task superseded or cancelled (gen={})", gen);
+                return;
+            }
+            if timer::is_expired() {
+                dev_log!("timer expired (gen={})", gen);
+                timer::clear();
+                let h = app.state::<LoopHandle>();
+                let _ = stop_stay_active(app.clone(), h).await;
+                #[cfg(any(windows, target_os = "macos"))]
+                crate::update_tray_icon(&app);
+                #[cfg(any(windows, target_os = "macos"))]
+                crate::refresh_tray_menu(&app);
+                let _ = app.emit("timer_ended", serde_json::json!({}));
+                return;
+            }
+
+            let (active, remaining_secs, _mode, _dur) = timer::state();
+            if !active {
+                return;
+            }
+
+            // Refresh every 1s (500ms in the final 10s) so :SS in the menu stays accurate.
+            let sleep_dur = if remaining_secs > 10 {
+                std::time::Duration::from_secs(1)
+            } else {
+                std::time::Duration::from_millis(500)
+            };
+            tokio::time::sleep(sleep_dur).await;
+
+            if timer::current_generation() != gen || timer::is_cancelled() {
+                return;
+            }
+
+            let (active_now, rem_now, _, _) = timer::state();
+            if active_now && rem_now > 0 {
+                #[cfg(any(windows, target_os = "macos"))]
+                crate::update_timer_menu_text(&app, rem_now);
+            }
+        }
+    });
+}
+
 #[tauri::command]
 pub async fn set_timer_preset(app: AppHandle, _handle: State<'_, LoopHandle>, duration_secs: u64) -> Result<(), String> {
     dev_log!("set_timer_preset duration_secs={}", duration_secs);
@@ -291,53 +363,8 @@ pub async fn set_timer_preset(app: AppHandle, _handle: State<'_, LoopHandle>, du
         .unwrap()
         .as_secs();
     let end_sec = now + duration_secs;
-    timer::set_end(end_sec, 1, duration_secs);
-    let app_guard = app.clone();
-    tauri::async_runtime::spawn(async move {
-        // Refresh right away so menu shows countdown immediately.
-        #[cfg(any(windows, target_os = "macos"))]
-        crate::refresh_tray_menu(&app_guard);
-
-        loop {
-            if timer::is_cancelled() {
-                dev_log!("timer preset task cancelled");
-                return;
-            }
-            if timer::is_expired() {
-                dev_log!("timer preset expired");
-                timer::clear();
-                let h = app_guard.state::<LoopHandle>();
-                let _ = stop_stay_active(app_guard.clone(), h).await;
-                #[cfg(any(windows, target_os = "macos"))]
-                crate::update_tray_icon(&app_guard);
-                #[cfg(any(windows, target_os = "macos"))]
-                crate::refresh_tray_menu(&app_guard);
-                let _ = app_guard.emit("timer_ended", serde_json::json!({}));
-                return;
-            }
-
-            let (active, remaining_secs, _mode, _dur) = timer::state();
-            if !active {
-                return;
-            }
-
-            // Dynamic refresh schedule:
-            // - >60s: refresh every 60s
-            // - 10s < remaining <= 60s: refresh every 1s
-            // - remaining <= 10s: refresh every 500ms
-            let sleep_dur = if remaining_secs > 60 {
-                std::time::Duration::from_secs(60)
-            } else if remaining_secs > 10 {
-                std::time::Duration::from_secs(1)
-            } else {
-                std::time::Duration::from_millis(500)
-            };
-            tokio::time::sleep(sleep_dur).await;
-
-            #[cfg(any(windows, target_os = "macos"))]
-            crate::refresh_tray_menu(&app_guard);
-        }
-    });
+    let gen = timer::set_end(end_sec, 1, duration_secs);
+    spawn_timer_task(app, gen);
     Ok(())
 }
 
@@ -375,52 +402,29 @@ pub async fn set_timer_custom(app: AppHandle, _handle: State<'_, LoopHandle>, ho
         return Err("Hour must be 0–23, minute 0–59".to_string());
     }
     let end_sec = end_sec_from_hour_minute(hour, minute)?;
-    timer::set_end(end_sec, 2, 0); // mode 2 = custom, duration not used
-    let app_guard = app.clone();
-    tauri::async_runtime::spawn(async move {
-        // Refresh right away so menu shows countdown immediately.
-        #[cfg(any(windows, target_os = "macos"))]
-        crate::refresh_tray_menu(&app_guard);
-
-        loop {
-            if timer::is_cancelled() {
-                dev_log!("timer custom task cancelled");
-                return;
-            }
-            if timer::is_expired() {
-                dev_log!("timer custom expired");
-                timer::clear();
-                let h = app_guard.state::<LoopHandle>();
-                let _ = stop_stay_active(app_guard.clone(), h).await;
-                #[cfg(any(windows, target_os = "macos"))]
-                crate::update_tray_icon(&app_guard);
-                #[cfg(any(windows, target_os = "macos"))]
-                crate::refresh_tray_menu(&app_guard);
-                let _ = app_guard.emit("timer_ended", serde_json::json!({}));
-                return;
-            }
-
-            let (active, remaining_secs, _mode, _dur) = timer::state();
-            if !active {
-                return;
-            }
-
-            // Dynamic refresh schedule:
-            // - >60s: refresh every 60s
-            // - 10s < remaining <= 60s: refresh every 1s
-            // - remaining <= 10s: refresh every 500ms
-            let sleep_dur = if remaining_secs > 60 {
-                std::time::Duration::from_secs(60)
-            } else if remaining_secs > 10 {
-                std::time::Duration::from_secs(1)
-            } else {
-                std::time::Duration::from_millis(500)
-            };
-            tokio::time::sleep(sleep_dur).await;
-
-            #[cfg(any(windows, target_os = "macos"))]
-            crate::refresh_tray_menu(&app_guard);
-        }
-    });
+    let gen = timer::set_end(end_sec, 2, 0); // mode 2 = custom, duration not used
+    spawn_timer_task(app, gen);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::Timelike;
+
+    #[test]
+    fn end_sec_from_hour_minute_targets_today_or_tomorrow() {
+        let now = chrono::Local::now();
+        let future = now + chrono::Duration::minutes(5);
+        let future_ts = end_sec_from_hour_minute(future.hour(), future.minute())
+            .expect("future time should resolve");
+        assert!(future_ts >= now.timestamp().max(0) as u64);
+        assert!(future_ts <= (now + chrono::Duration::hours(24)).timestamp().max(0) as u64);
+
+        let past = now - chrono::Duration::minutes(5);
+        let past_ts = end_sec_from_hour_minute(past.hour(), past.minute())
+            .expect("past time should roll over to tomorrow");
+        assert!(past_ts > now.timestamp().max(0) as u64);
+        assert!(past_ts - (now.timestamp().max(0) as u64) > 23 * 3600);
+    }
 }

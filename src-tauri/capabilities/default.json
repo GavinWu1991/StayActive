@@ -1,7 +1,7 @@
 {
   "identifier": "default",
   "description": "Capability for local app windows",
-  "windows": ["main", "settings", "region-picker"],
+  "windows": ["main", "settings", "timer-picker", "region-picker"],
   "permissions": [
     "core:default",
     "shell:allow-open",
