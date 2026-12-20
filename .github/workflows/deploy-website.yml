@@ -59,6 +59,8 @@ jobs:
           test -f website/styles.css
           test -f website/app.js
           test -f website/.nojekyll
+          test -f website/CNAME
+          grep -qx "stayactive.gavwu.top" website/CNAME
           node --check website/app.js
           node -e "JSON.parse(require('fs').readFileSync('website/releases.json', 'utf8'))"
 

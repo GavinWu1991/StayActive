@@ -1,6 +1,6 @@
 # StayActive
 
-[中文文档](./README.zh-CN.md)
+[中文文档](./README.zh-CN.md) · [Official Website](https://stayactive.gavwu.top)
 
 **StayActive** is a lightweight macOS menu bar app that keeps your Mac looking active—so collaboration tools (like Microsoft Teams) stay green, and your machine can skip idle sleep when you need it to.
 

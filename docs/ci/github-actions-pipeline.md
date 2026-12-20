@@ -41,7 +41,8 @@ This document defines the CI/CD workflow behavior for StayActive.
 
 - Trigger on `push` to `main` (touching `website/**`, `.github/workflows/deploy-website.yml`, or `scripts/ci/generate-website-releases.mjs`), `release` (`published`, `edited`, `deleted`), `workflow_call` (from `release-tag.yml`), and `workflow_dispatch`.
 - Run `scripts/ci/generate-website-releases.mjs` to write `website/releases.json` with published release notes and package download URLs before uploading to GitHub Pages.
-- Validate `website/` assets and `website/app.js` syntax before deploying via `actions/deploy-pages@v4`.
+- Validate `website/` assets, `website/CNAME` (`stayactive.gavwu.top`), and `website/app.js` syntax before deploying via `actions/deploy-pages@v4`.
+- Custom domain: `website/CNAME` binds GitHub Pages to `stayactive.gavwu.top`. Configure DNS with a `CNAME` record for `stayactive` pointing to `gavinwu1991.github.io` and set `stayactive.gavwu.top` under Repository Settings → Pages → Custom domain.
 
 ## How to cut a public release
 
