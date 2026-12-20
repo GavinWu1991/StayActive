@@ -13,6 +13,8 @@ on:
 
 permissions:
   contents: write
+  pages: write
+  id-token: write
 
 jobs:
   quality-gate:
@@ -148,3 +150,14 @@ jobs:
             echo "- source_revision: \`$GITHUB_SHA\`"
             echo "- pipeline_run_id: \`$GITHUB_RUN_ID\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy-website:
+    name: deploy-website
+    needs: [quality-gate, build-and-publish]
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/deploy-website.yml
+    with:
+      ref: main
