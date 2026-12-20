@@ -1,0 +1,15 @@
+{
+  "schema_version": "1.0.0",
+  "source_revision": "89a734cfa00c97e041a4e0dbee196c4b18c284b4",
+  "pipeline_run_id": "local-run",
+  "workflow_name": "Main Release Pipeline",
+  "workflow_run_url": "https://github.com/local/local/actions/runs/local-run",
+  "test_outcome_aggregate": "success",
+  "artifacts": [
+    {
+      "platform": "macos",
+      "artifact_name": "stayactive-macos-89a734c-local-run",
+      "download_uri": "https://example.invalid/artifacts/stayactive-macos-89a734c-local-run"
+    }
+  ]
+}
