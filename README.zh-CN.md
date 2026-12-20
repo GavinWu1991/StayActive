@@ -1,6 +1,6 @@
 # StayActive
 
-[English README](./README.md)
+[English README](./README.md) · [官方网站](https://stayactive.gavwu.top)
 
 **StayActive** 是一款轻量的 macOS 菜单栏应用，用于让电脑保持“活跃”状态——协作软件（如 Microsoft Teams）不易因闲置变黄，并可选阻止系统休眠。
 

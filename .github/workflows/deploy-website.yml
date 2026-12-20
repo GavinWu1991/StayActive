@@ -6,6 +6,16 @@ on:
     paths:
       - "website/**"
       - ".github/workflows/deploy-website.yml"
+      - "scripts/ci/generate-website-releases.mjs"
+  release:
+    types: [published, edited, deleted]
+  workflow_call:
+    inputs:
+      ref:
+        description: "Git ref to build the website from"
+        required: false
+        type: string
+        default: "main"
   workflow_dispatch:
 
 permissions:
@@ -27,6 +37,32 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || '' }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Generate release notes and package manifest
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: node scripts/ci/generate-website-releases.mjs website/releases.json
+
+      - name: Verify website bundle
+        shell: bash
+        run: |
+          test -f website/index.html
+          test -f website/styles.css
+          test -f website/app.js
+          test -f website/.nojekyll
+          test -f website/CNAME
+          grep -qx "stayactive.gavwu.top" website/CNAME
+          node --check website/app.js
+          node -e "JSON.parse(require('fs').readFileSync('website/releases.json', 'utf8'))"
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

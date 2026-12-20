@@ -2,7 +2,7 @@
 name = "stay-active"
 version = "0.1.0"
 description = "Keep your Mac appearing active (no sleep, no idle)"
-authors = ["you"]
+authors = ["gavin <wghusw@163.com>"]
 edition = "2021"
 rust-version = "1.82"
 

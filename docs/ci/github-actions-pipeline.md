@@ -7,6 +7,7 @@ This document defines the CI/CD workflow behavior for StayActive.
 - PR workflow: `PR Quality Gate` (`.github/workflows/ci-pr.yml`)
 - Main workflow: `Main Release Pipeline` (`.github/workflows/release-main.yml`)
 - Tag workflow: `Tag Release Pipeline` (`.github/workflows/release-tag.yml`)
+- Website workflow: `Deploy Website to GitHub Pages` (`.github/workflows/deploy-website.yml`)
 - Required branch protection check: `PR Quality Gate / quality-gate`
 
 ## PR workflow conventions
@@ -34,6 +35,14 @@ This document defines the CI/CD workflow behavior for StayActive.
 - Auto-generate release notes via GitHub Release Notes API (`generateReleaseNotes: true`).
 - Tags containing a hyphen (for example `v0.1.0-rc.1`) are marked as prerelease.
 - Tag version without the leading `v` MUST match `src-tauri/tauri.conf.json` `version`.
+- After `build-and-publish` succeeds, `deploy-website` runs `.github/workflows/deploy-website.yml` so the official website immediately reflects the new release notes and package download links.
+
+## Website deployment workflow conventions
+
+- Trigger on `push` to `main` (touching `website/**`, `.github/workflows/deploy-website.yml`, or `scripts/ci/generate-website-releases.mjs`), `release` (`published`, `edited`, `deleted`), `workflow_call` (from `release-tag.yml`), and `workflow_dispatch`.
+- Run `scripts/ci/generate-website-releases.mjs` to write `website/releases.json` with published release notes and package download URLs before uploading to GitHub Pages.
+- Validate `website/` assets, `website/CNAME` (`stayactive.gavwu.top`), and `website/app.js` syntax before deploying via `actions/deploy-pages@v4`.
+- Custom domain: `website/CNAME` binds GitHub Pages to `stayactive.gavwu.top`. Configure DNS with a `CNAME` record for `stayactive` pointing to `gavinwu1991.github.io` and set `stayactive.gavwu.top` under Repository Settings → Pages → Custom domain.
 
 ## How to cut a public release
 
