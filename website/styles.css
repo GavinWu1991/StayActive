@@ -481,7 +481,134 @@ a {
   color: var(--text-secondary);
 }
 
-/* Install Steps */
+/* Download Card */
+.download-card {
+  background: var(--surface-card);
+  backdrop-filter: blur(20px) saturate(150%);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  border: 0.75px solid var(--stroke);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.download-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.download-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.download-app-name {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.download-meta {
+  margin: 0 0 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.trust-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.trust-pill {
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--surface-control);
+  border: 0.5px solid var(--stroke);
+  color: var(--text-secondary);
+}
+
+.download-cta-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.download-assets-wrap {
+  padding-top: 14px;
+  border-top: 0.5px solid var(--hairline);
+}
+
+.download-assets-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-bottom: 10px;
+}
+
+.download-assets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.asset-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-radius: var(--radius-control);
+  background: var(--surface-control);
+  border: 0.75px solid var(--stroke);
+  font-size: 12.5px;
+  font-weight: 500;
+  transition: all 0.15s ease;
+}
+
+.asset-link:hover {
+  background: var(--surface-control-hover);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+.asset-size {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.download-notice {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.text-link {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.muted-note {
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+/* Install Steps & Guidance */
 .steps-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -523,6 +650,169 @@ a {
   color: var(--text-secondary);
 }
 
+.guidance-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.guidance-card {
+  background: var(--surface-card);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  border: 0.75px solid var(--stroke);
+  border-radius: var(--radius-card);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.guidance-card h3 {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.guidance-card p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.inline-code {
+  display: block;
+  padding: 7px 10px;
+  border-radius: var(--radius-control);
+  background: var(--surface-tray);
+  border: 0.5px solid var(--stroke);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--text-primary);
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+/* Release Notes */
+.releases-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.release-card {
+  background: var(--surface-card);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  border: 0.75px solid var(--stroke);
+  border-radius: var(--radius-card);
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.release-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 0.5px solid var(--hairline);
+}
+
+.release-title-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.release-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.release-badge {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: 999px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 0.5px solid var(--accent-border);
+}
+
+.release-badge-pre {
+  color: var(--text-secondary);
+  background: var(--surface-tray);
+  border-color: var(--stroke);
+}
+
+.release-date {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.release-body {
+  font-size: 13.5px;
+  color: var(--text-secondary);
+}
+
+.release-body h3,
+.release-body h4 {
+  margin: 12px 0 6px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.release-body h3:first-child,
+.release-body h4:first-child {
+  margin-top: 0;
+}
+
+.release-body p {
+  margin: 6px 0;
+}
+
+.release-body ul {
+  margin: 6px 0;
+  padding-left: 18px;
+}
+
+.release-body li {
+  margin: 3px 0;
+}
+
+.release-body code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface-tray);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.release-body a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.release-assets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 0.5px solid var(--hairline);
+}
+
 /* Footer */
 .footer {
   margin-top: 32px;
@@ -542,6 +832,7 @@ a {
 
 .footer-links {
   display: flex;
+  flex-wrap: wrap;
   gap: 18px;
 }
 
@@ -552,7 +843,8 @@ a {
 @media (max-width: 860px) {
   .hero-grid,
   .features-grid,
-  .steps-grid {
+  .steps-grid,
+  .guidance-grid {
     grid-template-columns: 1fr;
   }
 

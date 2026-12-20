@@ -1,0 +1,15 @@
+{
+  "generated_at": "2026-12-20T00:00:00Z",
+  "repository": "GavinWu1991/StayActive",
+  "releases": [
+    {
+      "tag_name": "v0.1.0",
+      "name": "StayActive v0.1.0",
+      "published_at": "2026-09-22T00:00:00Z",
+      "prerelease": false,
+      "html_url": "https://github.com/GavinWu1991/StayActive/releases/tag/v0.1.0",
+      "body": "## StayActive v0.1.0\n\nmacOS MVP build for public trial.\n\n### Highlights\n- Menu bar utility with one-click Stay Active toggle\n- Auto-stop timer presets (10m–3h) and custom end time\n- Optional macOS sleep prevention (wake assertion)\n- English & Simplified Chinese UI",
+      "assets": []
+    }
+  ]
+}

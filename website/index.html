@@ -20,8 +20,10 @@
         </a>
 
         <nav class="nav-links">
-          <a href="#features" data-i18n="nav.features">Features</a>
-          <a href="#install" data-i18n="nav.install">Quick Start</a>
+          <a href="#introduction" data-i18n="nav.introduction">Introduction</a>
+          <a href="#guidance" data-i18n="nav.guidance">Guidance</a>
+          <a href="#releases" data-i18n="nav.releases">Release Notes</a>
+          <a href="#download" data-i18n="nav.download">Download</a>
           <a
             href="https://github.com/GavinWu1991/StayActive"
             target="_blank"
@@ -36,13 +38,7 @@
             <button type="button" class="lang-btn active" data-lang="en">EN</button>
             <button type="button" class="lang-btn" data-lang="zh">中文</button>
           </div>
-          <a
-            class="btn btn-primary btn-sm js-download-link"
-            href="https://github.com/GavinWu1991/StayActive/releases/latest"
-            target="_blank"
-            rel="noopener noreferrer"
-            data-i18n="nav.download"
-          >
+          <a class="btn btn-primary btn-sm" href="#download" data-i18n="nav.download">
             Download
           </a>
         </div>
@@ -69,7 +65,14 @@
                 rel="noopener noreferrer"
               >
                 <span data-i18n="hero.downloadCta">Download for macOS</span>
-                <span class="release-pill js-version-badge">macOS</span>
+                <span class="release-pill js-version-badge">v0.1.0</span>
+              </a>
+              <a
+                class="btn btn-glass"
+                href="#guidance"
+                data-i18n="hero.guidanceCta"
+              >
+                Setup Guidance
               </a>
               <a
                 class="btn btn-glass"
@@ -147,7 +150,7 @@
         </div>
       </section>
 
-      <section class="section" id="features">
+      <section class="section" id="introduction">
         <div class="container">
           <div class="section-header">
             <h2 data-i18n="features.title">Built to stay out of your way</h2>
@@ -253,20 +256,97 @@
         </div>
       </section>
 
-      <section class="section" id="install">
+      <section class="section" id="download">
         <div class="container">
           <div class="section-header">
-            <h2 data-i18n="install.title">Quick Start</h2>
-            <p data-i18n="install.subtitle">Up and running on macOS in three steps.</p>
+            <h2 data-i18n="download.title">Download StayActive</h2>
+            <p data-i18n="download.subtitle">
+              Get the latest macOS package directly from GitHub Releases.
+            </p>
+          </div>
+
+          <div class="download-card">
+            <div class="download-main">
+              <div class="download-info">
+                <div class="download-title-row">
+                  <span class="download-app-name">StayActive</span>
+                  <span class="release-badge js-version-badge">v0.1.0</span>
+                </div>
+                <p class="download-meta">
+                  <span data-i18n="download.platform">macOS 12+ · Apple Silicon & Intel</span>
+                  <span>·</span>
+                  <span id="download-release-date">—</span>
+                </p>
+                <div class="trust-row">
+                  <span class="trust-pill" data-i18n="download.trust.local">100% Local</span>
+                  <span class="trust-pill" data-i18n="download.trust.telemetry">Zero Telemetry</span>
+                  <span class="trust-pill" data-i18n="download.trust.openSource">Open Source</span>
+                </div>
+              </div>
+
+              <div class="download-cta-group">
+                <a
+                  class="btn btn-primary js-download-link"
+                  href="https://github.com/GavinWu1991/StayActive/releases/latest"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <span data-i18n="download.primaryCta">Download Latest Package</span>
+                </a>
+                <a
+                  class="btn btn-glass"
+                  href="https://github.com/GavinWu1991/StayActive/releases"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-i18n="download.allReleases"
+                >
+                  All Releases
+                </a>
+              </div>
+            </div>
+
+            <div class="download-assets-wrap">
+              <div class="download-assets-label" data-i18n="download.assetsLabel">
+                Available Packages
+              </div>
+              <div class="download-assets" id="download-assets">
+                <span class="muted-note" data-i18n="download.loadingAssets">
+                  Loading release packages...
+                </span>
+              </div>
+            </div>
+
+            <p class="download-notice">
+              <span data-i18n="download.unsignedNotice">
+                Builds are not signed by the Mac App Store. Follow the
+              </span>
+              <a href="#guidance" class="text-link" data-i18n="download.unsignedLink">
+                first-launch guidance
+              </a>
+              <span data-i18n="download.unsignedSuffix">
+                below to open StayActive and grant Accessibility permission.
+              </span>
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="guidance">
+        <div class="container">
+          <div class="section-header">
+            <h2 data-i18n="guidance.title">Installation & Guidance</h2>
+            <p data-i18n="guidance.subtitle">
+              Up and running on macOS in three steps, plus everyday tips.
+            </p>
           </div>
 
           <div class="steps-grid">
             <div class="step-card">
               <div class="step-num">1</div>
-              <h3 data-i18n="install.step1.title">Download the Release</h3>
+              <h3 data-i18n="install.step1.title">Download & Install</h3>
               <p data-i18n="install.step1.desc">
-                Grab the latest macOS .dmg or .app from GitHub Releases and drag StayActive into
-                Applications.
+                Download the latest macOS .dmg (or .app) above and drag StayActive.app into your
+                Applications folder.
               </p>
             </div>
 
@@ -274,8 +354,8 @@
               <div class="step-num">2</div>
               <h3 data-i18n="install.step2.title">Right-Click → Open</h3>
               <p data-i18n="install.step2.desc">
-                On first launch, right-click StayActive.app → Open to bypass macOS Gatekeeper for
-                unsigned builds.
+                On first launch, do not double-click. In Finder, right-click StayActive.app → Open →
+                Open to pass macOS Gatekeeper.
               </p>
             </div>
 
@@ -283,9 +363,55 @@
               <div class="step-num">3</div>
               <h3 data-i18n="install.step3.title">Grant Accessibility</h3>
               <p data-i18n="install.step3.desc">
-                Enable StayActive in System Settings → Privacy & Security → Accessibility, then
+                Open System Settings → Privacy & Security → Accessibility and enable StayActive, then
                 toggle it from the menu bar or press ⌘⇧S.
               </p>
+            </div>
+          </div>
+
+          <div class="guidance-grid">
+            <article class="guidance-card">
+              <h3 data-i18n="guidance.daily.title">Menu Bar & Shortcuts</h3>
+              <p data-i18n="guidance.daily.desc">
+                Click the sun icon in the menu bar or press ⌘⇧S anywhere to toggle Stay Active. Use
+                Timer for 10m–3h presets or a custom stop time; clicking the countdown cancels only
+                the timer while keeping Stay Active running.
+              </p>
+            </article>
+
+            <article class="guidance-card">
+              <h3 data-i18n="guidance.gatekeeper.title">If macOS Still Blocks Launch</h3>
+              <p data-i18n="guidance.gatekeeper.desc">
+                Open System Settings → Privacy & Security and click "Open Anyway" near the bottom,
+                or clear the quarantine attribute in Terminal:
+              </p>
+              <code class="inline-code">xattr -cr /Applications/StayActive.app</code>
+            </article>
+
+            <article class="guidance-card">
+              <h3 data-i18n="guidance.upgrade.title">Upgrading to a New Version</h3>
+              <p data-i18n="guidance.upgrade.desc">
+                Quit StayActive before replacing the app in Applications. If simulation stops
+                responding after an upgrade, toggle StayActive off and back on under System Settings
+                → Privacy & Security → Accessibility.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="releases">
+        <div class="container">
+          <div class="section-header">
+            <h2 data-i18n="releases.title">Release Notes</h2>
+            <p data-i18n="releases.subtitle">
+              Version history, highlights, and direct package downloads.
+            </p>
+          </div>
+
+          <div class="releases-list" id="releases-list">
+            <div class="release-card">
+              <p class="muted-note" data-i18n="releases.loading">Loading release notes...</p>
             </div>
           </div>
         </div>
@@ -299,6 +425,10 @@
           <span>StayActive</span>
         </div>
         <div class="footer-links">
+          <a href="#introduction" data-i18n="nav.introduction">Introduction</a>
+          <a href="#guidance" data-i18n="nav.guidance">Guidance</a>
+          <a href="#releases" data-i18n="nav.releases">Release Notes</a>
+          <a href="#download" data-i18n="nav.download">Download</a>
           <a
             href="https://github.com/GavinWu1991/StayActive"
             target="_blank"
@@ -306,14 +436,6 @@
             data-i18n="footer.source"
           >
             Source Code
-          </a>
-          <a
-            href="https://github.com/GavinWu1991/StayActive/releases"
-            target="_blank"
-            rel="noopener noreferrer"
-            data-i18n="footer.releases"
-          >
-            Releases
           </a>
           <a
             href="https://github.com/GavinWu1991/StayActive/issues"
