@@ -96,6 +96,8 @@ struct MenuTranslations {
     timer_1h: &'static str,
     timer_2h: &'static str,
     timer_3h: &'static str,
+    timer_until_18: &'static str,
+    timer_extend_30m: &'static str,
     timer_custom: &'static str,
     settings: &'static str,
     quit: &'static str,
@@ -121,6 +123,8 @@ fn get_menu_translations(lang: &str) -> MenuTranslations {
             timer_1h: "1 小时",
             timer_2h: "2 小时",
             timer_3h: "3 小时",
+            timer_until_18: "直到 18:00",
+            timer_extend_30m: "延长 30 分钟",
             timer_custom: "自定义…",
             settings: "设置…",
             quit: "退出",
@@ -142,6 +146,8 @@ fn get_menu_translations(lang: &str) -> MenuTranslations {
             timer_1h: "1 hour",
             timer_2h: "2 hours",
             timer_3h: "3 hours",
+            timer_until_18: "Until 18:00",
+            timer_extend_30m: "Extend +30 minutes",
             timer_custom: "Custom…",
             settings: "Settings...",
             quit: "Quit",
@@ -262,8 +268,9 @@ fn build_tray_menu(app: &tauri::AppHandle) -> Result<tauri::menu::Menu<tauri::Wr
     let t1h = MenuItem::with_id(app, "timer_3600", t.timer_1h, true, None::<&str>)?;
     let t2h = MenuItem::with_id(app, "timer_7200", t.timer_2h, true, None::<&str>)?;
     let t3h = MenuItem::with_id(app, "timer_10800", t.timer_3h, true, None::<&str>)?;
+    let t_until_18 = MenuItem::with_id(app, "timer_until_18", t.timer_until_18, true, None::<&str>)?;
     let t_custom = MenuItem::with_id(app, "timer_custom", t.timer_custom, true, None::<&str>)?;
-    let timer_submenu = Submenu::with_items(app, t.timer, true, &[&t10, &t30, &t1h, &t2h, &t3h, &t_custom])?;
+    let timer_submenu = Submenu::with_items(app, t.timer, true, &[&t10, &t30, &t1h, &t2h, &t3h, &t_until_18, &t_custom])?;
     let sep2 = PredefinedMenuItem::separator(app)?;
     let settings_i = MenuItem::with_id(app, "settings", t.settings, true, None::<&str>)?;
     let quit_i = MenuItem::with_id(app, "quit", t.quit, true, None::<&str>)?;
@@ -272,6 +279,17 @@ fn build_tray_menu(app: &tauri::AppHandle) -> Result<tauri::menu::Menu<tauri::Wr
             app,
             "timer_cancel",
             format_remaining(remaining_secs, lang),
+            true,
+            None::<&str>,
+        )?)
+    } else {
+        None
+    };
+    let extend_i = if active && remaining_secs > 0 {
+        Some(MenuItem::with_id(
+            app,
+            "timer_extend_1800",
+            t.timer_extend_30m,
             true,
             None::<&str>,
         )?)
@@ -292,6 +310,9 @@ fn build_tray_menu(app: &tauri::AppHandle) -> Result<tauri::menu::Menu<tauri::Wr
     items.push(&sep1);
     if let Some(ref rem_item) = remaining_i {
         items.push(rem_item);
+    }
+    if let Some(ref ext_item) = extend_i {
+        items.push(ext_item);
     }
     items.push(&timer_submenu);
     items.push(&sep2);
@@ -492,6 +513,7 @@ pub fn run() {
             commands::clear_movement_region,
             commands::get_timer_state,
             commands::set_timer_preset,
+            commands::extend_timer,
             commands::set_timer_custom,
             commands::cancel_timer,
             commands::start_stay_active,
@@ -545,7 +567,30 @@ pub fn run() {
                                 };
                                 tauri::async_runtime::block_on(async {
                                     let handle = app.state::<commands::LoopHandle>();
-                                    let _ = commands::set_timer_preset(app.clone(), handle, secs).await;
+                                    if let Err(e) = commands::set_timer_preset(app.clone(), handle, secs).await {
+                                        eprintln!("set_timer_preset: {}", e);
+                                    }
+                                    update_tray_icon(app);
+                                    refresh_tray_menu(app);
+                                });
+                            }
+                            "timer_until_18" => {
+                                tauri::async_runtime::block_on(async {
+                                    let handle = app.state::<commands::LoopHandle>();
+                                    if let Err(e) = commands::set_timer_custom(app.clone(), handle, 18, 0).await {
+                                        eprintln!("set_timer_custom(18:00): {}", e);
+                                    }
+                                    update_tray_icon(app);
+                                    refresh_tray_menu(app);
+                                });
+                            }
+                            "timer_extend_1800" => {
+                                tauri::async_runtime::block_on(async {
+                                    let handle = app.state::<commands::LoopHandle>();
+                                    if let Err(e) = commands::extend_timer(app.clone(), handle, 1800).await {
+                                        eprintln!("extend_timer: {}", e);
+                                    }
+                                    update_tray_icon(app);
                                     refresh_tray_menu(app);
                                 });
                             }
@@ -602,7 +647,9 @@ pub fn run() {
                 }
             }
 
-            if !permission::check_accessibility_permission() {
+            if settings::requires_accessibility_permission(&settings::load())
+                && !permission::check_accessibility_permission()
+            {
                 let _ = app.emit("permission_required", ());
             } else {
                 let _ = app.emit("permission_granted", ());
@@ -610,6 +657,7 @@ pub fn run() {
 
             // Permission-revoked detection: require two consecutive failures (with 2s gap) before
             // stopping, to avoid transient AXIsProcessTrustedWithOptions false causing unexpected stop.
+            // Sleep-prevention-only mode does not require Accessibility permission and must never be stopped.
             let app_guard = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let mut interval = tokio::time::interval(std::time::Duration::from_secs(30));
@@ -618,6 +666,9 @@ pub fn run() {
                     if !automation::is_running() {
                         #[cfg(any(windows, target_os = "macos"))]
                         update_tray_icon(&app_guard);
+                        continue;
+                    }
+                    if !settings::requires_accessibility_permission(&settings::load()) {
                         continue;
                     }
                     if permission::check_accessibility_permission() {

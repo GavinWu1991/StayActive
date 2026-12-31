@@ -22,6 +22,8 @@ pub struct Settings {
     pub move_pixels_max: u32,
     #[serde(default = "default_simulate_move")]
     pub simulate_move: bool,
+    #[serde(default = "default_zen_jiggle")]
+    pub zen_jiggle: bool,
     #[serde(default = "default_simulate_click")]
     pub simulate_click: bool,
     #[serde(default = "default_click_button")]
@@ -70,6 +72,9 @@ fn default_random_interval() -> bool {
 fn default_simulate_move() -> bool {
     true
 }
+fn default_zen_jiggle() -> bool {
+    true
+}
 fn default_simulate_click() -> bool {
     true
 }
@@ -107,6 +112,7 @@ impl Default for Settings {
             move_pixels_min: 1,
             move_pixels_max: 3,
             simulate_move: true,
+            zen_jiggle: true,
             simulate_click: true,
             click_button: "left".to_string(),
             prevent_sleep: true,
@@ -202,6 +208,12 @@ fn settings_path() -> Option<PathBuf> {
     {
         dirs::config_dir().map(|d| d.join("StayActive").join("settings.json"))
     }
+}
+
+/// Returns true when current settings require macOS Accessibility permission (input simulation).
+/// Sleep-prevention-only mode (`prevent_sleep` without move/click) runs with zero permissions.
+pub fn requires_accessibility_permission(s: &Settings) -> bool {
+    s.simulate_move || s.simulate_click
 }
 
 /// Load settings from disk; return defaults if missing or invalid.
@@ -303,11 +315,34 @@ mod tests {
         let s = Settings::default();
         assert!(!s.humanized_mode);
         assert!(s.avoid_fullscreen);
+        assert!(s.zen_jiggle);
 
         let legacy_json = r#"{"interval_min_sec": 30, "interval_max_sec": 60}"#;
         let legacy: Settings =
             serde_json::from_str(legacy_json).expect("legacy JSON should deserialize");
         assert!(!legacy.humanized_mode);
         assert!(legacy.avoid_fullscreen);
+        assert!(legacy.zen_jiggle);
+    }
+
+    #[test]
+    fn requires_accessibility_only_when_input_simulation_enabled() {
+        let mut s = Settings {
+            simulate_move: false,
+            simulate_click: false,
+            prevent_sleep: true,
+            ..Settings::default()
+        };
+        assert!(!requires_accessibility_permission(&s));
+
+        s.simulate_move = true;
+        assert!(requires_accessibility_permission(&s));
+
+        s.simulate_move = false;
+        s.simulate_click = true;
+        assert!(requires_accessibility_permission(&s));
+
+        s.simulate_move = true;
+        assert!(requires_accessibility_permission(&s));
     }
 }

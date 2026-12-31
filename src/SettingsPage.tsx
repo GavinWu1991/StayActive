@@ -12,6 +12,7 @@ export interface Settings {
   move_pixels_min?: number;
   move_pixels_max?: number;
   simulate_move?: boolean;
+  zen_jiggle?: boolean;
   movement_region?: MovementRegion;
   simulate_click?: boolean;
   click_button?: string;
@@ -154,6 +155,7 @@ const DEFAULTS: Settings = {
   move_pixels_min: 1,
   move_pixels_max: 3,
   simulate_move: true,
+  zen_jiggle: true,
   movement_region: { enabled: false },
   simulate_click: true,
   click_button: "left",
@@ -287,6 +289,7 @@ export function SettingsPage() {
         move_pixels_min: Number(settings.move_pixels_min ?? DEFAULTS.move_pixels_min),
         move_pixels_max: Number(settings.move_pixels_max ?? DEFAULTS.move_pixels_max),
         simulate_move: settings.simulate_move ?? DEFAULTS.simulate_move,
+        zen_jiggle: settings.zen_jiggle ?? DEFAULTS.zen_jiggle,
         movement_region: MOVEMENT_REGION_UI_ENABLED
           ? settings.movement_region ?? DEFAULTS.movement_region
           : { enabled: false },
@@ -491,7 +494,12 @@ export function SettingsPage() {
 
           <div className="settings-card-hint">
             <InfoIcon className="hint-icon" />
-            <span>{t("settings.simulationHint")}</span>
+            <span>
+              {!(settings.simulate_move ?? DEFAULTS.simulate_move) &&
+              !(settings.simulate_click ?? DEFAULTS.simulate_click)
+                ? t("settings.zeroPermissionHint")
+                : t("settings.simulationHint")}
+            </span>
           </div>
         </div>
       </div>
@@ -613,6 +621,24 @@ export function SettingsPage() {
               <div className="settings-hairline" />
               <div className="settings-row">
                 <div className="settings-row-text">
+                  <span className="settings-row-title">{t("settings.zenJiggle")}</span>
+                </div>
+                <div className="settings-row-control">
+                  <input
+                    type="checkbox"
+                    className="mac-switch"
+                    aria-label={t("settings.zenJiggle")}
+                    checked={settings.zen_jiggle ?? DEFAULTS.zen_jiggle}
+                    onChange={(e) =>
+                      setSettings((s) => ({ ...s, zen_jiggle: e.target.checked }))
+                    }
+                  />
+                </div>
+              </div>
+
+              <div className="settings-hairline" />
+              <div className="settings-row">
+                <div className="settings-row-text">
                   <span className="settings-row-title">{t("settings.minimumPixels")}</span>
                 </div>
                 <div className="settings-row-control">
@@ -654,7 +680,11 @@ export function SettingsPage() {
 
               <div className="settings-card-hint">
                 <InfoIcon className="hint-icon" />
-                <span>{t("settings.rangeHint")}</span>
+                <span>
+                  {(settings.zen_jiggle ?? DEFAULTS.zen_jiggle)
+                    ? t("settings.zenJiggleHint")
+                    : t("settings.rangeHint")}
+                </span>
               </div>
             </>
           )}

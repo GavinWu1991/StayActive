@@ -32,6 +32,29 @@ pub fn set_end(secs: u64, mode: u64, duration_secs: u64) -> u64 {
     GENERATION.fetch_add(1, Ordering::SeqCst) + 1
 }
 
+/// Extends an active timer by `extra_secs`. Returns `Some(new_generation)` if extended,
+/// or `None` if no active timer is running.
+pub fn extend_by(extra_secs: u64) -> Option<u64> {
+    let end = END_TIMESTAMP_SEC.load(Ordering::SeqCst);
+    if end == 0 || CANCELLED.load(Ordering::SeqCst) {
+        return None;
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    if now >= end {
+        return None;
+    }
+    let new_end = end.saturating_add(extra_secs);
+    END_TIMESTAMP_SEC.store(new_end, Ordering::SeqCst);
+    let prev_dur = DURATION_SECS.load(Ordering::SeqCst);
+    if prev_dur > 0 {
+        DURATION_SECS.store(prev_dur.saturating_add(extra_secs), Ordering::SeqCst);
+    }
+    Some(GENERATION.fetch_add(1, Ordering::SeqCst) + 1)
+}
+
 /// Clear timer (cancel or after expiry).
 pub fn clear() {
     END_TIMESTAMP_SEC.store(0, Ordering::SeqCst);
@@ -154,5 +177,25 @@ mod tests {
         assert_eq!(current_generation(), g1);
         clear();
         assert!(current_generation() > g1);
+    }
+
+    #[test]
+    fn extend_by_adds_duration_when_active_and_returns_none_when_inactive() {
+        let _guard = test_lock();
+        clear();
+        assert!(extend_by(1800).is_none());
+
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let g1 = set_end(now + 600, 1, 600);
+        let g2 = extend_by(1800).expect("active timer should extend");
+        assert!(g2 > g1);
+        let (active, rem, _mode, dur) = state();
+        assert!(active);
+        assert!(rem > 2300 && rem <= 2400);
+        assert_eq!(dur, 2400);
+        clear();
     }
 }
