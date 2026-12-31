@@ -32,6 +32,10 @@ pub struct Settings {
     pub pause_on_user_activity: bool,
     #[serde(default = "default_idle_resume_sec")]
     pub idle_resume_sec: u64,
+    #[serde(default = "default_humanized_mode")]
+    pub humanized_mode: bool,
+    #[serde(default = "default_avoid_fullscreen")]
+    pub avoid_fullscreen: bool,
     #[serde(default = "default_toggle_shortcut")]
     pub toggle_shortcut: String,
     #[serde(default = "default_language")]
@@ -81,6 +85,12 @@ fn default_pause_on_user_activity() -> bool {
 fn default_idle_resume_sec() -> u64 {
     60
 }
+fn default_humanized_mode() -> bool {
+    false
+}
+fn default_avoid_fullscreen() -> bool {
+    true
+}
 fn default_toggle_shortcut() -> String {
     "CommandOrControl+Shift+S".to_string()
 }
@@ -102,6 +112,8 @@ impl Default for Settings {
             prevent_sleep: true,
             pause_on_user_activity: true,
             idle_resume_sec: 60,
+            humanized_mode: false,
+            avoid_fullscreen: true,
             toggle_shortcut: default_toggle_shortcut(),
             language: "en".to_string(),
             movement_region: MovementRegion::default(),
@@ -284,5 +296,18 @@ mod tests {
         };
         validate(&mut cleared);
         assert_eq!(cleared.toggle_shortcut, "");
+    }
+
+    #[test]
+    fn humanized_and_fullscreen_defaults_and_legacy_deserialize() {
+        let s = Settings::default();
+        assert!(!s.humanized_mode);
+        assert!(s.avoid_fullscreen);
+
+        let legacy_json = r#"{"interval_min_sec": 30, "interval_max_sec": 60}"#;
+        let legacy: Settings =
+            serde_json::from_str(legacy_json).expect("legacy JSON should deserialize");
+        assert!(!legacy.humanized_mode);
+        assert!(legacy.avoid_fullscreen);
     }
 }

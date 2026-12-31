@@ -73,6 +73,7 @@ pub async fn start_stay_active(app: AppHandle, handle: State<'_, LoopHandle>) ->
     automation::set_running(true);
     automation::clear_cancelled();
     automation::set_paused_for_user_activity(false);
+    automation::set_paused_for_fullscreen(false);
     dev_log!("start_stay_active set_running(true), spawning loop");
     let s = settings::load();
     let app_cb = app.clone();
@@ -88,6 +89,8 @@ pub async fn start_stay_active(app: AppHandle, handle: State<'_, LoopHandle>) ->
         prevent_sleep: s.prevent_sleep,
         pause_on_user_activity: s.pause_on_user_activity,
         idle_resume_sec: s.idle_resume_sec,
+        humanized_mode: s.humanized_mode,
+        avoid_fullscreen: s.avoid_fullscreen,
     };
     let join = std::thread::spawn(move || {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -106,6 +109,7 @@ pub async fn start_stay_active(app: AppHandle, handle: State<'_, LoopHandle>) ->
         if let Err(e) = result {
             dev_log!("automation thread panic: {:?}", e);
             automation::set_paused_for_user_activity(false);
+            automation::set_paused_for_fullscreen(false);
             automation::set_running(false);
         }
     });
@@ -122,6 +126,7 @@ pub async fn stop_stay_active(app: AppHandle, handle: State<'_, LoopHandle>) -> 
     automation::cancel();
     timer::clear();
     automation::set_paused_for_user_activity(false);
+    automation::set_paused_for_fullscreen(false);
     automation::set_running(false);
     let _ = app.emit("stay_active_state_changed", serde_json::json!({ "active": false }));
     // Join automation thread in background so this command can return immediately.

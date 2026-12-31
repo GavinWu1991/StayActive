@@ -18,6 +18,8 @@ export interface Settings {
   prevent_sleep?: boolean;
   pause_on_user_activity?: boolean;
   idle_resume_sec?: number;
+  humanized_mode?: boolean;
+  avoid_fullscreen?: boolean;
   toggle_shortcut?: string;
   language?: string;
 }
@@ -158,6 +160,8 @@ const DEFAULTS: Settings = {
   prevent_sleep: true,
   pause_on_user_activity: true,
   idle_resume_sec: 60,
+  humanized_mode: false,
+  avoid_fullscreen: true,
   toggle_shortcut: "CommandOrControl+Shift+S",
 };
 
@@ -291,6 +295,8 @@ export function SettingsPage() {
         prevent_sleep: settings.prevent_sleep ?? DEFAULTS.prevent_sleep,
         pause_on_user_activity: settings.pause_on_user_activity ?? DEFAULTS.pause_on_user_activity,
         idle_resume_sec: Number(settings.idle_resume_sec ?? DEFAULTS.idle_resume_sec),
+        humanized_mode: settings.humanized_mode ?? DEFAULTS.humanized_mode,
+        avoid_fullscreen: settings.avoid_fullscreen ?? DEFAULTS.avoid_fullscreen,
         toggle_shortcut: settings.toggle_shortcut ?? DEFAULTS.toggle_shortcut,
         language: language,
       },
@@ -402,9 +408,32 @@ export function SettingsPage() {
             </>
           )}
 
+          <div className="settings-hairline" />
+
+          <div className="settings-row">
+            <div className="settings-row-text">
+              <span className="settings-row-title">{t("settings.humanizedMode")}</span>
+            </div>
+            <div className="settings-row-control">
+              <input
+                type="checkbox"
+                className="mac-switch"
+                aria-label={t("settings.humanizedMode")}
+                checked={settings.humanized_mode ?? DEFAULTS.humanized_mode}
+                onChange={(e) =>
+                  setSettings((s) => ({ ...s, humanized_mode: e.target.checked }))
+                }
+              />
+            </div>
+          </div>
+
           <div className="settings-card-hint">
             <InfoIcon className="hint-icon" />
-            <span>{t("settings.operationIntervalHint")}</span>
+            <span>
+              {(settings.humanized_mode ?? DEFAULTS.humanized_mode)
+                ? t("settings.humanizedModeHint")
+                : t("settings.operationIntervalHint")}
+            </span>
           </div>
         </div>
       </div>
@@ -684,9 +713,30 @@ export function SettingsPage() {
             </>
           )}
 
+          <div className="settings-hairline" />
+
+          <div className="settings-row">
+            <div className="settings-row-text">
+              <span className="settings-row-title">{t("settings.avoidFullscreen")}</span>
+            </div>
+            <div className="settings-row-control">
+              <input
+                type="checkbox"
+                className="mac-switch"
+                aria-label={t("settings.avoidFullscreen")}
+                checked={settings.avoid_fullscreen ?? DEFAULTS.avoid_fullscreen}
+                onChange={(e) =>
+                  setSettings((s) => ({ ...s, avoid_fullscreen: e.target.checked }))
+                }
+              />
+            </div>
+          </div>
+
           <div className="settings-card-hint">
             <InfoIcon className="hint-icon" />
-            <span>{t("settings.smartPauseHint")}</span>
+            <span>
+              {t("settings.smartPauseHint")} {t("settings.avoidFullscreenHint")}
+            </span>
           </div>
         </div>
       </div>
