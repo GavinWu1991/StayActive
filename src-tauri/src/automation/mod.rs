@@ -30,6 +30,7 @@ pub struct AutomationConfig {
     pub move_pixels_min: u32,
     pub move_pixels_max: u32,
     pub simulate_move: bool,
+    pub zen_jiggle: bool,
     pub simulate_click: bool,
     pub click_button: String,
     pub prevent_sleep: bool,
@@ -85,6 +86,7 @@ const MAX_CLAMPED_IDLE_SECS: f64 = 86_400.0;
 const HUMANIZED_MAX_REST_SECS: u64 = 900;
 const HUMANIZED_STEP_DELAY_MIN_MS: u64 = 12;
 const HUMANIZED_STEP_DELAY_MAX_MS: u64 = 24;
+const ZEN_JIGGLE_HOLD_MS: u64 = 20;
 
 /// Lightweight xorshift64 PRNG so consecutive draws are uncorrelated.
 struct SimpleRng {
@@ -298,6 +300,21 @@ fn pick_delay_secs(
     }
 }
 
+/// Generates a bidirectional random displacement `(dx, dy)` with magnitudes in `[min, max]`.
+/// Each axis randomly chooses `+` or `-` so the cursor does not drift monotonically into one corner.
+fn compute_movement_delta(min_px: u32, max_px: u32, rng: &mut SimpleRng) -> (i32, i32) {
+    let mag_x = rng.range_inclusive(min_px as u64, max_px as u64) as i32;
+    let mag_y = rng.range_inclusive(min_px as u64, max_px as u64) as i32;
+    let sx = if rng.bool() { 1 } else { -1 };
+    let sy = if rng.bool() { 1 } else { -1 };
+    (mag_x * sx, mag_y * sy)
+}
+
+/// Computes an in-place Zen Jiggle sequence whose total net displacement is always `(0, 0)`.
+fn compute_zen_jiggle_steps(dx: i32, dy: i32) -> [(i32, i32); 2] {
+    [(dx, dy), (-dx, -dy)]
+}
+
 fn perform_simulated_activity(
     enigo: &mut Option<enigo::Enigo>,
     config: &AutomationConfig,
@@ -308,14 +325,13 @@ fn perform_simulated_activity(
     };
 
     if config.simulate_move {
-        let mag_x = rng.range_inclusive(config.move_pixels_min as u64, config.move_pixels_max as u64) as i32;
-        let mag_y = rng.range_inclusive(config.move_pixels_min as u64, config.move_pixels_max as u64) as i32;
-        let (dx, dy) = if config.humanized_mode {
-            let sx = if rng.bool() { 1 } else { -1 };
-            let sy = if rng.bool() { 1 } else { -1 };
-            (mag_x * sx, mag_y * sy)
+        let (dx, dy) = if config.zen_jiggle {
+            // Ensure at least a 1px pulse in Zen Jiggle when range includes 0.
+            let min_px = config.move_pixels_min.max(1);
+            let max_px = config.move_pixels_max.max(min_px);
+            compute_movement_delta(min_px, max_px, rng)
         } else {
-            (mag_x, mag_y)
+            compute_movement_delta(config.move_pixels_min, config.move_pixels_max, rng)
         };
 
         #[cfg(target_os = "macos")]
@@ -327,7 +343,7 @@ fn perform_simulated_activity(
             if config.humanized_mode {
                 let steps = rng.range_inclusive(3, 5) as usize;
                 let curve_sign = if rng.bool() { 1 } else { -1 };
-                let curve_offset = if mag_x.max(mag_y) >= 2 { curve_sign } else { 0 };
+                let curve_offset = if dx.abs().max(dy.abs()) >= 2 { curve_sign } else { 0 };
                 for (step_dx, step_dy) in compute_smooth_move_steps(dx, dy, curve_offset, steps) {
                     if CANCELLED.load(Ordering::SeqCst) {
                         return;
@@ -340,6 +356,17 @@ fn perform_simulated_activity(
                         HUMANIZED_STEP_DELAY_MAX_MS,
                     );
                     std::thread::sleep(Duration::from_millis(delay_ms));
+                }
+                if config.zen_jiggle && (dx != 0 || dy != 0) && !CANCELLED.load(Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(ZEN_JIGGLE_HOLD_MS));
+                    let _ = enigo.move_mouse(-dx, -dy, enigo::Coordinate::Rel);
+                }
+            } else if config.zen_jiggle {
+                let [(out_dx, out_dy), (back_dx, back_dy)] = compute_zen_jiggle_steps(dx, dy);
+                let _ = enigo.move_mouse(out_dx, out_dy, enigo::Coordinate::Rel);
+                std::thread::sleep(Duration::from_millis(ZEN_JIGGLE_HOLD_MS));
+                if !CANCELLED.load(Ordering::SeqCst) {
+                    let _ = enigo.move_mouse(back_dx, back_dy, enigo::Coordinate::Rel);
                 }
             } else {
                 let _ = enigo.move_mouse(dx, dy, enigo::Coordinate::Rel);
@@ -908,6 +935,7 @@ mod tests {
             move_pixels_min: 1,
             move_pixels_max: 3,
             simulate_move: true,
+            zen_jiggle: true,
             simulate_click: false,
             click_button: "left".to_string(),
             prevent_sleep: true,
@@ -966,5 +994,24 @@ mod tests {
         assert!(is_screen_sharing_window("Screen Sharing", "Mac"));
         assert!(is_screen_sharing_window("zoom.us", "Zoom Share Status"));
         assert!(!is_screen_sharing_window("Google Chrome", "GitHub"));
+    }
+
+    #[test]
+    fn movement_delta_is_bidirectional_and_within_bounds() {
+        let mut rng = SimpleRng::from_seed(12345);
+        let deltas: Vec<(i32, i32)> = (0..64)
+            .map(|_| compute_movement_delta(1, 3, &mut rng))
+            .collect();
+        assert!(deltas.iter().all(|&(dx, dy)| (1..=3).contains(&dx.abs()) && (1..=3).contains(&dy.abs())));
+        assert!(deltas.iter().any(|&(dx, _)| dx > 0));
+        assert!(deltas.iter().any(|&(dx, _)| dx < 0));
+        assert!(deltas.iter().any(|&(_, dy)| dy > 0));
+        assert!(deltas.iter().any(|&(_, dy)| dy < 0));
+    }
+
+    #[test]
+    fn zen_jiggle_steps_have_zero_net_displacement() {
+        let [(ox, oy), (bx, by)] = compute_zen_jiggle_steps(2, -3);
+        assert_eq!((ox + bx, oy + by), (0, 0));
     }
 }

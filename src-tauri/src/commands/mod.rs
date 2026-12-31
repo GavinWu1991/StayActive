@@ -50,7 +50,8 @@ pub fn get_stay_active_state(_handle: State<'_, LoopHandle>) -> Result<bool, Str
 #[tauri::command]
 pub async fn start_stay_active(app: AppHandle, handle: State<'_, LoopHandle>) -> Result<(), String> {
     dev_log!("start_stay_active enter, is_running={}", automation::is_running());
-    if !permission::check_accessibility_permission() {
+    let s = settings::load();
+    if settings::requires_accessibility_permission(&s) && !permission::check_accessibility_permission() {
         let _ = app.emit("permission_required", ());
         // Trigger system prompt and open Accessibility pane so user can add the app.
         permission::request_accessibility_prompt();
@@ -75,7 +76,6 @@ pub async fn start_stay_active(app: AppHandle, handle: State<'_, LoopHandle>) ->
     automation::set_paused_for_user_activity(false);
     automation::set_paused_for_fullscreen(false);
     dev_log!("start_stay_active set_running(true), spawning loop");
-    let s = settings::load();
     let app_cb = app.clone();
     let config = automation::AutomationConfig {
         interval_min_sec: s.interval_min_sec,
@@ -84,6 +84,7 @@ pub async fn start_stay_active(app: AppHandle, handle: State<'_, LoopHandle>) ->
         move_pixels_min: s.move_pixels_min,
         move_pixels_max: s.move_pixels_max,
         simulate_move: s.simulate_move,
+        zen_jiggle: s.zen_jiggle,
         simulate_click: s.simulate_click,
         click_button: s.click_button,
         prevent_sleep: s.prevent_sleep,
@@ -171,7 +172,14 @@ pub async fn set_settings(
         let _ = stop_stay_active(app.clone(), handle).await;
         let app2 = app.clone();
         let handle2 = app2.state::<LoopHandle>();
-        let _ = start_stay_active(app, handle2).await;
+        if let Err(e) = start_stay_active(app.clone(), handle2).await {
+            #[cfg(any(windows, target_os = "macos"))]
+            {
+                crate::update_tray_icon(&app);
+                crate::refresh_tray_menu(&app);
+            }
+            return Err(e);
+        }
     }
     Ok(())
 }
@@ -356,19 +364,53 @@ fn spawn_timer_task(app: AppHandle, gen: u64) {
     });
 }
 
+async fn ensure_stay_active_for_timer(
+    app: &AppHandle,
+    handle: State<'_, LoopHandle>,
+) -> Result<(), String> {
+    if automation::is_running() {
+        return Ok(());
+    }
+    start_stay_active(app.clone(), handle).await?;
+    #[cfg(any(windows, target_os = "macos"))]
+    crate::update_tray_icon(app);
+    Ok(())
+}
+
 #[tauri::command]
-pub async fn set_timer_preset(app: AppHandle, _handle: State<'_, LoopHandle>, duration_secs: u64) -> Result<(), String> {
+pub async fn set_timer_preset(app: AppHandle, handle: State<'_, LoopHandle>, duration_secs: u64) -> Result<(), String> {
     dev_log!("set_timer_preset duration_secs={}", duration_secs);
     const ALLOWED: [u64; 5] = [600, 1800, 3600, 7200, 10800];
     if !ALLOWED.contains(&duration_secs) {
         return Err(format!("Invalid preset: use 600, 1800, 3600, 7200, or 10800 (got {})", duration_secs));
     }
+    ensure_stay_active_for_timer(&app, handle).await?;
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_secs();
     let end_sec = now + duration_secs;
     let gen = timer::set_end(end_sec, 1, duration_secs);
+    spawn_timer_task(app, gen);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn extend_timer(app: AppHandle, handle: State<'_, LoopHandle>, extra_secs: u64) -> Result<(), String> {
+    dev_log!("extend_timer extra_secs={}", extra_secs);
+    if extra_secs == 0 || extra_secs > 24 * 3600 {
+        return Err("extra_secs must be between 1 and 86400".to_string());
+    }
+    ensure_stay_active_for_timer(&app, handle).await?;
+    let gen = if let Some(extended_gen) = timer::extend_by(extra_secs) {
+        extended_gen
+    } else {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        timer::set_end(now + extra_secs, 1, extra_secs)
+    };
     spawn_timer_task(app, gen);
     Ok(())
 }
@@ -401,11 +443,12 @@ fn end_sec_from_hour_minute(hour: u32, minute: u32) -> Result<u64, String> {
 }
 
 #[tauri::command]
-pub async fn set_timer_custom(app: AppHandle, _handle: State<'_, LoopHandle>, hour: u32, minute: u32) -> Result<(), String> {
+pub async fn set_timer_custom(app: AppHandle, handle: State<'_, LoopHandle>, hour: u32, minute: u32) -> Result<(), String> {
     dev_log!("set_timer_custom hour={} minute={}", hour, minute);
     if hour > 23 || minute > 59 {
         return Err("Hour must be 0–23, minute 0–59".to_string());
     }
+    ensure_stay_active_for_timer(&app, handle).await?;
     let end_sec = end_sec_from_hour_minute(hour, minute)?;
     let gen = timer::set_end(end_sec, 2, 0); // mode 2 = custom, duration not used
     spawn_timer_task(app, gen);
