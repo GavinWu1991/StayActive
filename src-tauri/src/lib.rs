@@ -89,6 +89,7 @@ fn scale_icon_for_tray(icon: &Image<'_>) -> Image<'static> {
 struct MenuTranslations {
     stay_active: &'static str,
     paused_user_active: &'static str,
+    paused_fullscreen: &'static str,
     timer: &'static str,
     timer_10min: &'static str,
     timer_30min: &'static str,
@@ -103,6 +104,7 @@ struct MenuTranslations {
     cancel_countdown_message: &'static str,
     tooltip_off: &'static str,
     tooltip_paused: &'static str,
+    tooltip_paused_fullscreen: &'static str,
     tooltip_active: &'static str,
 }
 
@@ -112,6 +114,7 @@ fn get_menu_translations(lang: &str) -> MenuTranslations {
         "zh" => MenuTranslations {
             stay_active: "保持活跃",
             paused_user_active: "已暂停（用户操作中）",
+            paused_fullscreen: "已暂停（全屏/共享中）",
             timer: "定时器",
             timer_10min: "10 分钟",
             timer_30min: "30 分钟",
@@ -126,11 +129,13 @@ fn get_menu_translations(lang: &str) -> MenuTranslations {
             cancel_countdown_message: "停止自动停止定时器，保持 Stay Active 运行直到手动关闭。",
             tooltip_off: "StayActive：未启用",
             tooltip_paused: "StayActive：已暂停（用户操作中）",
+            tooltip_paused_fullscreen: "StayActive：已暂停（全屏/共享中）",
             tooltip_active: "StayActive：运行中",
         },
         _ => MenuTranslations {
             stay_active: "Stay Active",
             paused_user_active: "Paused (user active)",
+            paused_fullscreen: "Paused (fullscreen / sharing)",
             timer: "Timer",
             timer_10min: "10 minutes",
             timer_30min: "30 minutes",
@@ -145,6 +150,7 @@ fn get_menu_translations(lang: &str) -> MenuTranslations {
             cancel_countdown_message: "Stop the auto-stop timer and keep Stay Active running until you turn it off.",
             tooltip_off: "StayActive: Off",
             tooltip_paused: "StayActive: Paused (user active)",
+            tooltip_paused_fullscreen: "StayActive: Paused (fullscreen / sharing)",
             tooltip_active: "StayActive: Active",
         },
     }
@@ -229,12 +235,21 @@ fn build_tray_menu(app: &tauri::AppHandle) -> Result<tauri::menu::Menu<tauri::Wr
     .or_else(|_| {
         CheckMenuItem::with_id(app, "toggle", t.stay_active, true, running, None::<&str>)
     })?;
-    let paused = running && automation::is_paused_for_user_activity();
-    let pause_status_i = if paused {
+    let paused_user = running && automation::is_paused_for_user_activity();
+    let paused_fs = running && automation::is_paused_for_fullscreen();
+    let pause_status_i = if paused_user {
         Some(MenuItem::with_id(
             app,
             "pause_status",
             t.paused_user_active,
+            false,
+            None::<&str>,
+        )?)
+    } else if paused_fs {
+        Some(MenuItem::with_id(
+            app,
+            "pause_status",
+            t.paused_fullscreen,
             false,
             None::<&str>,
         )?)
@@ -388,7 +403,7 @@ pub(crate) fn tray_icon_state(running: bool, paused: bool) -> TrayIconState {
 fn current_tray_icon_state() -> TrayIconState {
     tray_icon_state(
         automation::is_running(),
-        automation::is_paused_for_user_activity(),
+        automation::is_paused_for_user_activity() || automation::is_paused_for_fullscreen(),
     )
 }
 
@@ -406,7 +421,13 @@ fn tooltip_for_state(state: TrayIconState, lang: &str) -> &'static str {
     let t = get_menu_translations(lang);
     match state {
         TrayIconState::Off => t.tooltip_off,
-        TrayIconState::Paused => t.tooltip_paused,
+        TrayIconState::Paused => {
+            if automation::is_paused_for_user_activity() {
+                t.tooltip_paused
+            } else {
+                t.tooltip_paused_fullscreen
+            }
+        }
         TrayIconState::Active => t.tooltip_active,
     }
 }
@@ -609,6 +630,7 @@ pub fn run() {
                     }
                     automation::cancel();
                     automation::set_paused_for_user_activity(false);
+                    automation::set_paused_for_fullscreen(false);
                     let handle = app_guard.state::<commands::LoopHandle>();
                     let join_handle = {
                         let mut h = handle.0.lock().await;

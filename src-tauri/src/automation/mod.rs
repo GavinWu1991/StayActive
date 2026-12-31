@@ -14,12 +14,14 @@ macro_rules! dev_log {
 }
 
 use enigo::Mouse;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static CANCELLED: AtomicBool = AtomicBool::new(false);
 static PAUSED_FOR_USER_ACTIVITY: AtomicBool = AtomicBool::new(false);
+static PAUSED_FOR_FULLSCREEN: AtomicBool = AtomicBool::new(false);
+static RNG_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 pub struct AutomationConfig {
     pub interval_min_sec: u64,
@@ -33,6 +35,8 @@ pub struct AutomationConfig {
     pub prevent_sleep: bool,
     pub pause_on_user_activity: bool,
     pub idle_resume_sec: u64,
+    pub humanized_mode: bool,
+    pub avoid_fullscreen: bool,
 }
 
 pub fn set_running(r: bool) {
@@ -53,6 +57,15 @@ pub fn is_paused_for_user_activity() -> bool {
     PAUSED_FOR_USER_ACTIVITY.load(Ordering::SeqCst)
 }
 
+pub fn set_paused_for_fullscreen(paused: bool) {
+    dev_log!("set_paused_for_fullscreen({})", paused);
+    PAUSED_FOR_FULLSCREEN.store(paused, Ordering::SeqCst);
+}
+
+pub fn is_paused_for_fullscreen() -> bool {
+    PAUSED_FOR_FULLSCREEN.load(Ordering::SeqCst)
+}
+
 pub fn cancel() {
     CANCELLED.store(true, Ordering::SeqCst);
 }
@@ -67,7 +80,148 @@ const MENU_BAR_AVOID_HEIGHT: i32 = 28;
 
 const SELF_SIMULATION_GRACE_MS: u64 = 500;
 const POLL_TICK_MS: u64 = 500;
+const FULLSCREEN_POLL_MS: u64 = 1500;
 const MAX_CLAMPED_IDLE_SECS: f64 = 86_400.0;
+const HUMANIZED_MAX_REST_SECS: u64 = 900;
+const HUMANIZED_STEP_DELAY_MIN_MS: u64 = 12;
+const HUMANIZED_STEP_DELAY_MAX_MS: u64 = 24;
+
+/// Lightweight xorshift64 PRNG so consecutive draws are uncorrelated.
+struct SimpleRng {
+    state: u64,
+}
+
+impl SimpleRng {
+    fn from_seed(seed: u64) -> Self {
+        let non_zero = if seed == 0 { 0x9E37_79B9_7F4A_7C15 } else { seed };
+        Self { state: non_zero }
+    }
+
+    fn seeded() -> Self {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0x517c_c1b7_2722_0a95);
+        let counter = RNG_COUNTER.fetch_add(1, Ordering::Relaxed);
+        Self::from_seed(nanos ^ counter.wrapping_mul(0x9E37_79B9_7F4A_7C15))
+    }
+
+    fn next_u64(&mut self) -> u64 {
+        let mut x = self.state;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.state = x;
+        x
+    }
+
+    fn range_inclusive(&mut self, min: u64, max: u64) -> u64 {
+        if max <= min {
+            return min;
+        }
+        min + (self.next_u64() % (max - min + 1))
+    }
+
+    fn bool(&mut self) -> bool {
+        (self.next_u64() & 1) == 1
+    }
+}
+
+/// Generates humanized burst-and-rest intervals instead of flat uniform random delays.
+struct HumanizedRhythm {
+    burst_remaining: u32,
+}
+
+impl HumanizedRhythm {
+    fn new(rng: &mut SimpleRng) -> Self {
+        Self {
+            burst_remaining: rng.range_inclusive(2, 4) as u32,
+        }
+    }
+
+    fn next_delay_secs(&mut self, config: &AutomationConfig, rng: &mut SimpleRng) -> u64 {
+        let base = pick_base_delay_secs(config, rng);
+        if self.burst_remaining > 0 {
+            self.burst_remaining -= 1;
+            // Mild ±20% jitter inside a burst, always at least 1s.
+            let jitter_pct = rng.range_inclusive(80, 120);
+            ((base as u128 * jitter_pct as u128) / 100)
+                .clamp(1, HUMANIZED_MAX_REST_SECS as u128) as u64
+        } else {
+            // Start a fresh burst after a natural rest pause (2.0x - 3.5x base).
+            self.burst_remaining = rng.range_inclusive(2, 4) as u32;
+            let rest_pct = rng.range_inclusive(200, 350);
+            ((base as u128 * rest_pct as u128) / 100)
+                .clamp(base as u128, HUMANIZED_MAX_REST_SECS as u128) as u64
+        }
+    }
+}
+
+/// Computes relative integer steps along a gentle quadratic curve from (0, 0) to (total_dx, total_dy).
+/// The returned deltas always sum exactly to (total_dx, total_dy).
+fn compute_smooth_move_steps(
+    total_dx: i32,
+    total_dy: i32,
+    curve_offset: i32,
+    steps: usize,
+) -> Vec<(i32, i32)> {
+    let steps = steps.max(1);
+    if steps == 1 || (total_dx == 0 && total_dy == 0) {
+        return vec![(total_dx, total_dy)];
+    }
+    let len = ((total_dx as f64).hypot(total_dy as f64)).max(1.0);
+    // Unit perpendicular vector for a subtle arc.
+    let perp_x = -(total_dy as f64) / len;
+    let perp_y = (total_dx as f64) / len;
+    let mut prev_x = 0i32;
+    let mut prev_y = 0i32;
+    let mut out = Vec::with_capacity(steps);
+
+    for i in 1..=steps {
+        let (target_x, target_y) = if i == steps {
+            (total_dx, total_dy)
+        } else {
+            let t = i as f64 / steps as f64;
+            let arc = 4.0 * t * (1.0 - t) * (curve_offset as f64);
+            let x = (total_dx as f64 * t + perp_x * arc).round() as i32;
+            let y = (total_dy as f64 * t + perp_y * arc).round() as i32;
+            (x, y)
+        };
+        out.push((target_x - prev_x, target_y - prev_y));
+        prev_x = target_x;
+        prev_y = target_y;
+    }
+    out
+}
+
+#[derive(Debug, Clone, Copy)]
+struct RectF {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+}
+
+/// Returns true when a normal-layer window essentially covers an entire display.
+fn is_rect_covering_display(win: RectF, display: RectF) -> bool {
+    const TOL: f64 = 2.0;
+    win.w >= display.w - TOL
+        && win.h >= display.h - TOL
+        && (win.x - display.x).abs() <= TOL
+        && (win.y - display.y).abs() <= TOL
+}
+
+/// Returns true when window metadata indicates an active macOS screen-sharing session.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn is_screen_sharing_window(owner_name: &str, window_name: &str) -> bool {
+    let owner = owner_name.to_ascii_lowercase();
+    let title = window_name.to_ascii_lowercase();
+    owner == "screen sharing"
+        || owner == "screensharingd"
+        || title.contains("you are screen sharing")
+        || title.contains("zoom share")
+}
 
 /// Tracks real human input vs. StayActive's own simulated mouse activity.
 struct HumanActivityTracker {
@@ -124,45 +278,72 @@ impl HumanActivityTracker {
     }
 }
 
-fn pick_delay_secs(config: &AutomationConfig) -> u64 {
+fn pick_base_delay_secs(config: &AutomationConfig, rng: &mut SimpleRng) -> u64 {
     if config.random_interval {
-        config.interval_min_sec
-            + (rand_simple()
-                % (config.interval_max_sec.saturating_sub(config.interval_min_sec) + 1))
+        rng.range_inclusive(config.interval_min_sec, config.interval_max_sec)
     } else {
         config.interval_min_sec
     }
 }
 
-fn perform_simulated_activity(enigo: &mut Option<enigo::Enigo>, config: &AutomationConfig) {
+fn pick_delay_secs(
+    config: &AutomationConfig,
+    rhythm: &mut HumanizedRhythm,
+    rng: &mut SimpleRng,
+) -> u64 {
+    if config.humanized_mode {
+        rhythm.next_delay_secs(config, rng)
+    } else {
+        pick_base_delay_secs(config, rng)
+    }
+}
+
+fn perform_simulated_activity(
+    enigo: &mut Option<enigo::Enigo>,
+    config: &AutomationConfig,
+    rng: &mut SimpleRng,
+) {
     let Some(enigo) = enigo.as_mut() else {
         return;
     };
 
     if config.simulate_move {
-        let dx = if config.move_pixels_max > config.move_pixels_min {
-            config.move_pixels_min as i32
-                + (rand_simple() as i32
-                    % (config.move_pixels_max - config.move_pixels_min + 1) as i32)
+        let mag_x = rng.range_inclusive(config.move_pixels_min as u64, config.move_pixels_max as u64) as i32;
+        let mag_y = rng.range_inclusive(config.move_pixels_min as u64, config.move_pixels_max as u64) as i32;
+        let (dx, dy) = if config.humanized_mode {
+            let sx = if rng.bool() { 1 } else { -1 };
+            let sy = if rng.bool() { 1 } else { -1 };
+            (mag_x * sx, mag_y * sy)
         } else {
-            config.move_pixels_min as i32
+            (mag_x, mag_y)
         };
-        let dy = if config.move_pixels_max > config.move_pixels_min {
-            config.move_pixels_min as i32
-                + (rand_simple() as i32
-                    % (config.move_pixels_max - config.move_pixels_min + 1) as i32)
-        } else {
-            config.move_pixels_min as i32
-        };
+
         #[cfg(target_os = "macos")]
-        if would_move_into_menu_bar(dx, dy) {
-            // Skip moves that would open the tray/menu bar.
-        } else {
-            let _ = enigo.move_mouse(dx, dy, enigo::Coordinate::Rel);
-        }
+        let skip_move = would_move_into_menu_bar(dx, dy);
         #[cfg(not(target_os = "macos"))]
-        {
-            let _ = enigo.move_mouse(dx, dy, enigo::Coordinate::Rel);
+        let skip_move = false;
+
+        if !skip_move {
+            if config.humanized_mode {
+                let steps = rng.range_inclusive(3, 5) as usize;
+                let curve_sign = if rng.bool() { 1 } else { -1 };
+                let curve_offset = if mag_x.max(mag_y) >= 2 { curve_sign } else { 0 };
+                for (step_dx, step_dy) in compute_smooth_move_steps(dx, dy, curve_offset, steps) {
+                    if CANCELLED.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    if step_dx != 0 || step_dy != 0 {
+                        let _ = enigo.move_mouse(step_dx, step_dy, enigo::Coordinate::Rel);
+                    }
+                    let delay_ms = rng.range_inclusive(
+                        HUMANIZED_STEP_DELAY_MIN_MS,
+                        HUMANIZED_STEP_DELAY_MAX_MS,
+                    );
+                    std::thread::sleep(Duration::from_millis(delay_ms));
+                }
+            } else {
+                let _ = enigo.move_mouse(dx, dy, enigo::Coordinate::Rel);
+            }
         }
     }
 
@@ -190,6 +371,7 @@ where
     set_running(true);
     clear_cancelled();
     set_paused_for_user_activity(false);
+    set_paused_for_fullscreen(false);
 
     #[cfg(target_os = "macos")]
     let _assertion = if config.prevent_sleep {
@@ -211,6 +393,7 @@ where
             Err(_) => {
                 dev_log!("run_loop_blocking Enigo::new failed, setting running=false");
                 set_paused_for_user_activity(false);
+                set_paused_for_fullscreen(false);
                 set_running(false);
                 return;
             }
@@ -219,19 +402,32 @@ where
         None
     };
 
+    let mut rng = SimpleRng::seeded();
+    let mut rhythm = HumanizedRhythm::new(&mut rng);
     let mut tracker = HumanActivityTracker::new(
         Instant::now(),
         seconds_since_last_user_input(),
         config.idle_resume_sec,
     );
-    let mut was_paused = false;
+    let mut paused_user = false;
+    let mut paused_fullscreen = false;
+    let mut next_fullscreen_poll = Instant::now();
+
     if config.pause_on_user_activity && tracker.paused {
-        was_paused = true;
+        paused_user = true;
         set_paused_for_user_activity(true);
+    }
+    if config.avoid_fullscreen && is_fullscreen_or_screen_sharing() {
+        paused_fullscreen = true;
+        set_paused_for_fullscreen(true);
+        next_fullscreen_poll = Instant::now() + Duration::from_millis(FULLSCREEN_POLL_MS);
+    }
+    let mut was_paused = paused_user || paused_fullscreen;
+    if was_paused {
         on_pause_changed(true);
     }
 
-    let mut next_action_at = Instant::now() + Duration::from_secs(pick_delay_secs(&config));
+    let mut next_action_at = Instant::now() + Duration::from_secs(pick_delay_secs(&config, &mut rhythm, &mut rng));
 
     while !CANCELLED.load(Ordering::SeqCst) {
         std::thread::sleep(Duration::from_millis(POLL_TICK_MS));
@@ -239,46 +435,71 @@ where
             break;
         }
 
+        let now = Instant::now();
         if config.pause_on_user_activity {
-            let now = Instant::now();
-            let paused = tracker.poll(now, seconds_since_last_user_input());
-            if paused != was_paused {
-                was_paused = paused;
-                set_paused_for_user_activity(paused);
-                on_pause_changed(paused);
-                if !paused {
-                    // User just became idle for the configured threshold; run one tick immediately.
-                    next_action_at = now;
-                }
+            let next_user = tracker.poll(now, seconds_since_last_user_input());
+            if next_user != paused_user {
+                paused_user = next_user;
+                set_paused_for_user_activity(paused_user);
             }
-            if paused {
-                continue;
+        }
+        if config.avoid_fullscreen && now >= next_fullscreen_poll {
+            let next_fs = is_fullscreen_or_screen_sharing();
+            next_fullscreen_poll = now + Duration::from_millis(FULLSCREEN_POLL_MS);
+            if next_fs != paused_fullscreen {
+                paused_fullscreen = next_fs;
+                set_paused_for_fullscreen(paused_fullscreen);
             }
         }
 
-        if Instant::now() >= next_action_at {
+        let paused_now = paused_user || paused_fullscreen;
+        if paused_now != was_paused {
+            was_paused = paused_now;
+            on_pause_changed(paused_now);
+            if !paused_now {
+                // Just resumed from idle or fullscreen; run one tick immediately.
+                next_action_at = now;
+            }
+        }
+        if paused_now {
+            continue;
+        }
+
+        if now >= next_action_at {
             if config.pause_on_user_activity {
-                let paused = tracker.poll(Instant::now(), seconds_since_last_user_input());
-                if paused {
+                let next_user = tracker.poll(Instant::now(), seconds_since_last_user_input());
+                if next_user {
+                    paused_user = true;
+                    set_paused_for_user_activity(true);
                     if !was_paused {
                         was_paused = true;
-                        set_paused_for_user_activity(true);
                         on_pause_changed(true);
                     }
                     continue;
                 }
             }
+            if config.avoid_fullscreen && is_fullscreen_or_screen_sharing() {
+                paused_fullscreen = true;
+                set_paused_for_fullscreen(true);
+                next_fullscreen_poll = Instant::now() + Duration::from_millis(FULLSCREEN_POLL_MS);
+                if !was_paused {
+                    was_paused = true;
+                    on_pause_changed(true);
+                }
+                continue;
+            }
 
-            perform_simulated_activity(&mut enigo, &config);
+            perform_simulated_activity(&mut enigo, &config, &mut rng);
             if config.simulate_move || config.simulate_click {
                 tracker.record_simulation(Instant::now());
             }
-            next_action_at = Instant::now() + Duration::from_secs(pick_delay_secs(&config));
+            next_action_at = Instant::now() + Duration::from_secs(pick_delay_secs(&config, &mut rhythm, &mut rng));
         }
     }
 
     dev_log!("run_loop_blocking exit (cancelled)");
     set_paused_for_user_activity(false);
+    set_paused_for_fullscreen(false);
     set_running(false);
 }
 
@@ -333,13 +554,193 @@ fn main_display_top_y() -> Option<i32> {
     }
 }
 
-fn rand_simple() -> u64 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos() as u64
-        % 1000
+/// Detects whether a fullscreen normal-layer window or screen-sharing session is active on macOS.
+#[cfg(target_os = "macos")]
+fn is_fullscreen_or_screen_sharing() -> bool {
+    use core_foundation::array::CFArray;
+    use core_foundation::base::{CFType, TCFType};
+    use core_foundation::dictionary::CFDictionary;
+    use core_foundation::number::CFNumber;
+    use core_foundation::string::CFString;
+    use std::ffi::c_void;
+    use std::sync::OnceLock;
+
+    const K_CG_WINDOW_LIST_OPTION_ON_SCREEN_ONLY: u32 = 1 << 0;
+    const K_CG_WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS: u32 = 1 << 4;
+    const K_CG_NULL_WINDOW_ID: u32 = 0;
+
+    #[repr(C)]
+    struct CGRect {
+        x: libc::c_double,
+        y: libc::c_double,
+        w: libc::c_double,
+        h: libc::c_double,
+    }
+
+    type GetActiveDisplayListFn = extern "C" fn(u32, *mut u32, *mut u32) -> i32;
+    type DisplayBoundsFn = extern "C" fn(u32) -> CGRect;
+    type WindowListCopyFn = extern "C" fn(u32, u32) -> *const c_void;
+
+    struct CgApi {
+        active_displays: GetActiveDisplayListFn,
+        display_bounds: DisplayBoundsFn,
+        window_list: WindowListCopyFn,
+    }
+
+    static API: OnceLock<Option<CgApi>> = OnceLock::new();
+    let Some(api) = API.get_or_init(|| unsafe {
+        let lib = libc::dlopen(
+            c"/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics".as_ptr(),
+            libc::RTLD_NOW,
+        );
+        if lib.is_null() {
+            return None;
+        }
+        let d_sym = libc::dlsym(lib, c"CGGetActiveDisplayList".as_ptr());
+        let b_sym = libc::dlsym(lib, c"CGDisplayBounds".as_ptr());
+        let w_sym = libc::dlsym(lib, c"CGWindowListCopyWindowInfo".as_ptr());
+        if d_sym.is_null() || b_sym.is_null() || w_sym.is_null() {
+            libc::dlclose(lib);
+            return None;
+        }
+        Some(CgApi {
+            active_displays: std::mem::transmute::<*mut c_void, GetActiveDisplayListFn>(d_sym),
+            display_bounds: std::mem::transmute::<*mut c_void, DisplayBoundsFn>(b_sym),
+            window_list: std::mem::transmute::<*mut c_void, WindowListCopyFn>(w_sym),
+        })
+    }) else {
+        return false;
+    };
+
+    let mut displays = [0u32; 8];
+    let mut display_count: u32 = 0;
+    let display_rects: Vec<RectF> =
+        if (api.active_displays)(displays.len() as u32, displays.as_mut_ptr(), &mut display_count)
+            == 0
+        {
+            displays[..display_count.min(displays.len() as u32) as usize]
+                .iter()
+                .map(|&id| {
+                    let b = (api.display_bounds)(id);
+                    RectF {
+                        x: b.x,
+                        y: b.y,
+                        w: b.w,
+                        h: b.h,
+                    }
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+
+    let raw_list = (api.window_list)(
+        K_CG_WINDOW_LIST_OPTION_ON_SCREEN_ONLY | K_CG_WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS,
+        K_CG_NULL_WINDOW_ID,
+    );
+    if raw_list.is_null() {
+        return false;
+    }
+
+    let list: CFArray<CFDictionary<CFString, CFType>> =
+        unsafe { CFArray::wrap_under_create_rule(raw_list as _) };
+
+    let key_layer = CFString::from_static_string("kCGWindowLayer");
+    let key_owner = CFString::from_static_string("kCGWindowOwnerName");
+    let key_owner_pid = CFString::from_static_string("kCGWindowOwnerPID");
+    let key_name = CFString::from_static_string("kCGWindowName");
+    let key_bounds = CFString::from_static_string("kCGWindowBounds");
+    let key_alpha = CFString::from_static_string("kCGWindowAlpha");
+    let key_x = CFString::from_static_string("X");
+    let key_y = CFString::from_static_string("Y");
+    let key_w = CFString::from_static_string("Width");
+    let key_h = CFString::from_static_string("Height");
+    let self_pid = std::process::id() as i64;
+
+    for i in 0..list.len() {
+        let Some(dict) = list.get(i) else {
+            continue;
+        };
+
+        if let Some(pid_ref) = dict.find(&key_owner_pid) {
+            if let Some(pid_num) = pid_ref.downcast::<CFNumber>() {
+                if pid_num.to_i64() == Some(self_pid) {
+                    continue;
+                }
+            }
+        }
+
+        if let Some(alpha_ref) = dict.find(&key_alpha) {
+            if let Some(alpha_num) = alpha_ref.downcast::<CFNumber>() {
+                if alpha_num.to_f64().is_some_and(|a| a <= 0.01) {
+                    continue;
+                }
+            }
+        }
+
+        let owner_name = dict
+            .find(&key_owner)
+            .and_then(|v| v.downcast::<CFString>())
+            .map(|s| s.to_string())
+            .unwrap_or_default();
+        let window_name = dict
+            .find(&key_name)
+            .and_then(|v| v.downcast::<CFString>())
+            .map(|s| s.to_string())
+            .unwrap_or_default();
+
+        if is_screen_sharing_window(&owner_name, &window_name) {
+            return true;
+        }
+
+        let layer = dict
+            .find(&key_layer)
+            .and_then(|v| v.downcast::<CFNumber>())
+            .and_then(|n| n.to_i64())
+            .unwrap_or(-1);
+        if layer != 0 || owner_name == "Finder" || owner_name == "Dock" {
+            continue;
+        }
+
+        if display_rects.is_empty() {
+            continue;
+        }
+
+        let bounds = dict
+            .find(&key_bounds)
+            .and_then(|v| v.downcast::<CFDictionary>())
+            .and_then(|b| unsafe {
+                let x = CFType::wrap_under_get_rule(*b.find(key_x.as_CFTypeRef())?)
+                    .downcast::<CFNumber>()?
+                    .to_f64()?;
+                let y = CFType::wrap_under_get_rule(*b.find(key_y.as_CFTypeRef())?)
+                    .downcast::<CFNumber>()?
+                    .to_f64()?;
+                let w = CFType::wrap_under_get_rule(*b.find(key_w.as_CFTypeRef())?)
+                    .downcast::<CFNumber>()?
+                    .to_f64()?;
+                let h = CFType::wrap_under_get_rule(*b.find(key_h.as_CFTypeRef())?)
+                    .downcast::<CFNumber>()?
+                    .to_f64()?;
+                Some(RectF { x, y, w, h })
+            });
+
+        if let Some(win_rect) = bounds {
+            if display_rects
+                .iter()
+                .any(|&disp| is_rect_covering_display(win_rect, disp))
+            {
+                return true;
+            }
+        }
+    }
+
+    false
+}
+
+#[cfg(not(target_os = "macos"))]
+fn is_fullscreen_or_screen_sharing() -> bool {
+    false
 }
 
 /// Seconds since last user input (mouse/keyboard). Returns a large value if unknown or unsupported.
@@ -487,5 +888,83 @@ mod tests {
         let mut tracker = HumanActivityTracker::new(t0, 1_000_000.0, 60);
         assert!(!tracker.paused);
         assert!(!tracker.poll(t0 + Duration::from_secs(1), 999_999.0));
+    }
+
+    #[test]
+    fn simple_rng_produces_distinct_values_in_bounds() {
+        let mut rng = SimpleRng::from_seed(42);
+        let values: Vec<u64> = (0..16).map(|_| rng.range_inclusive(1, 1000)).collect();
+        assert!(values.iter().all(|&v| (1..=1000).contains(&v)));
+        let first = values[0];
+        assert!(values.iter().any(|&v| v != first));
+    }
+
+    #[test]
+    fn humanized_rhythm_alternates_bursts_and_rest_pauses() {
+        let config = AutomationConfig {
+            interval_min_sec: 10,
+            interval_max_sec: 10,
+            random_interval: false,
+            move_pixels_min: 1,
+            move_pixels_max: 3,
+            simulate_move: true,
+            simulate_click: false,
+            click_button: "left".to_string(),
+            prevent_sleep: true,
+            pause_on_user_activity: true,
+            idle_resume_sec: 60,
+            humanized_mode: true,
+            avoid_fullscreen: true,
+        };
+        let mut rng = SimpleRng::from_seed(7);
+        let mut rhythm = HumanizedRhythm::new(&mut rng);
+        let delays: Vec<u64> = (0..10).map(|_| rhythm.next_delay_secs(&config, &mut rng)).collect();
+        // Should contain at least one burst delay (<= 12s) and at least one rest pause (>= 20s).
+        assert!(delays.iter().any(|&d| d <= 12), "expected burst delay in {:?}", delays);
+        assert!(delays.iter().any(|&d| d >= 20), "expected rest pause in {:?}", delays);
+    }
+
+    #[test]
+    fn smooth_move_steps_sum_to_exact_displacement() {
+        let steps = compute_smooth_move_steps(10, -6, 2, 5);
+        assert_eq!(steps.len(), 5);
+        let sum_x: i32 = steps.iter().map(|s| s.0).sum();
+        let sum_y: i32 = steps.iter().map(|s| s.1).sum();
+        assert_eq!((sum_x, sum_y), (10, -6));
+
+        let single = compute_smooth_move_steps(3, 2, 1, 1);
+        assert_eq!(single, vec![(3, 2)]);
+    }
+
+    #[test]
+    fn fullscreen_and_screen_sharing_matchers_are_conservative() {
+        let display = RectF {
+            x: 0.0,
+            y: 0.0,
+            w: 1440.0,
+            h: 900.0,
+        };
+        assert!(is_rect_covering_display(
+            RectF {
+                x: 0.0,
+                y: 0.0,
+                w: 1440.0,
+                h: 900.0
+            },
+            display
+        ));
+        // Maximized window below menu bar and above Dock must not trigger fullscreen.
+        assert!(!is_rect_covering_display(
+            RectF {
+                x: 0.0,
+                y: 25.0,
+                w: 1440.0,
+                h: 810.0
+            },
+            display
+        ));
+        assert!(is_screen_sharing_window("Screen Sharing", "Mac"));
+        assert!(is_screen_sharing_window("zoom.us", "Zoom Share Status"));
+        assert!(!is_screen_sharing_window("Google Chrome", "GitHub"));
     }
 }
